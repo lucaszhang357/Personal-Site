@@ -11,7 +11,7 @@ const { Content } = await render(entry);
 const d = entry.data;
 ---
 
-<Entry title={d.title} description={d.summary} backHref="/#fairway" backLabel="Back to the fairway">
+<Entry title={d.title} description={d.summary} backHref="/guide#fairway" backLabel="Back to the fairway">
   <p slot="meta" class="kicker">Project · <span class="status">{{ idea: 'Idea', building: 'Building', live: 'Live' }[d.status]}</span></p>
   <p class="summary">{d.summary}</p>
   <Content />

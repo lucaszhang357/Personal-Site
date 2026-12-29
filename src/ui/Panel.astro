@@ -107,6 +107,12 @@
       void open(a.getAttribute('href')!, true);
     });
 
+    // The 3D hole asks for panels too (signs, the scorecard box).
+    document.addEventListener('open-panel', (e) => {
+      opener = document.activeElement as HTMLElement | null;
+      void open((e as CustomEvent<{ href: string }>).detail.href, true);
+    });
+
     addEventListener('popstate', (e) => {
       const href = (e.state as { panel?: string } | null)?.panel;
       if (href) {

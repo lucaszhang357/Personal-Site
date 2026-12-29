@@ -3,8 +3,8 @@
 | # | Phase | Status |
 |---|---|---|
 | 0 | Assets audit | Approved 2026-12-29. $0 spend. Keep the real swing tempo (~2.5:1) |
-| 1 | Skeleton | In review |
-| 2 | Graybox | Not started |
+| 1 | Skeleton | Built (PR #1). Direction changed 2026-12-29: the site is now a playable hole, and this content lives on at /guide |
+| 2 | Graybox, playable | In review |
 | 3 | Light and air | Not started |
 | 4 | Grass, trees, sand, flag | Not started |
 | 5 | Golfer and shot | Not started |
@@ -28,3 +28,13 @@ The brief numbers the gates 1 to 10, with the assets audit as phase 1. This repo
 - Works with JavaScript off. No WebGL anywhere yet.
 
 **Check:** Lighthouse accessibility is 100 on every route at both mobile and desktop. Best practices and SEO are 100 too.
+
+## Direction change (2026-12-29)
+
+Lucas: "it should almost be like an in-browser game with the course fully mapped out, then with my bag on the teebox with the user able to select my standard teeing options (driver or 3i) with everything interactable."
+
+- `/` is now the playable hole. The scroll walk from Phase 1 moved to `/guide` and is the no-WebGL and no-JS fallback.
+- Graybox play: pick the driver or the 3i from the bag (click the club head or press 1/2), aim with ◀ ▶, hit it, then play the wedge and putt out. You can also Look around (orbit), open the Map (the whole hole, top-down), and Re-tee.
+- Clickable: all 14 clubs (caption with name, spec and why), project signs at their rangefinder targets (open panels), the experience sign at the corner, ball-marker coins on the green, and the flag.
+- Ball flight is the brief's module, unchanged. Unit tests pass (`npm test`). On the real heightfield the drive lands on the fairway at x −28, d 269 yd and comes to rest about 45 yd from the pin.
+- "3i" is assumed to be the Adams Super DHy 18°. Its launch numbers (136 mph, 12°, 3800 rpm) are estimates.

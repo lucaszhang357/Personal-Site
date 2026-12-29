@@ -5,9 +5,10 @@
   "private": true,
   "scripts": {
     "dev": "astro dev",
-    "build": "astro check && astro build",
+    "build": "astro check && npm test && astro build",
     "preview": "astro preview",
-    "check": "astro check"
+    "check": "astro check",
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@astrojs/mdx": "^8.2.1",
@@ -15,10 +16,13 @@
     "@astrojs/sitemap": "^3.7.8",
     "@fontsource/libre-franklin": "^6.0.1",
     "@fontsource/sorts-mill-goudy": "^6.0.0",
-    "astro": "^7.5.4"
+    "astro": "^7.5.4",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
+    "@types/three": "^0.187.0",
+    "tsx": "^4.23.18",
     "typescript": "^6.0.3"
   }
 }

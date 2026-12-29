@@ -1,0 +1,267 @@
+---
+import Base from '../layouts/Base.astro';
+import Title from '../ui/Title.astro';
+import Progress from '../ui/Progress.astro';
+import Panel from '../ui/Panel.astro';
+import BagList from '../ui/BagList.astro';
+import Rangefinder from '../ui/Rangefinder.astro';
+import Scorecard from '../ui/Scorecard.astro';
+import Markers from '../ui/Markers.astro';
+import SongPlayer from '../ui/SongPlayer.astro';
+import { states, about, contact, type StateId } from '../data/copy';
+import { published, fmtDate } from '../lib/content';
+
+const projects = (await published('projects')).sort((a, b) => +b.data.date - +a.data.date);
+const experience = await published('experience');
+const markers = await published('markers');
+const posts = (await published('blog')).sort((a, b) => +b.data.date - +a.data.date).slice(0, 3);
+const song = (await published('songs')).sort((a, b) => b.data.month.localeCompare(a.data.month))[0];
+
+const S = Object.fromEntries(states.map((s) => [s.id, s])) as Record<StateId, (typeof states)[number]>;
+const attrs = (id: StateId) => ({
+  id,
+  'data-state': id,
+  'data-along': String(S[id].along),
+  style: `--vh:${S[id].vh}`,
+  'aria-label': S[id].heading ? undefined : S[id].name,
+});
+---
+
+<Base home bodyClass="home">
+  <!-- 0. Load. From Phase 3 the fill progress is the sun rising behind a ball on a tee. -->
+  <section class="state state-load" {...attrs('load')}>
+    <div class="hold">
+      <p class="eyebrow">No. 1 · Par 4 · 328 yards</p>
+      <div class="choices">
+        <a class="btn" href="#tee" data-sound="on">Walk the hole</a>
+        <a class="btn" href="#tee" data-sound="off">Walk it without sound</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="state state-tee" {...attrs('tee')} aria-labelledby="tee-title">
+    <div class="hold">
+      <Title as="h1" id="tee-title" text={S.tee.heading!} />
+      <p class="sub">{S.tee.sub}</p>
+    </div>
+  </section>
+
+  <section class="state state-yeti" {...attrs('yeti')} aria-labelledby="yeti-title">
+    <div class="hold">
+      <Title id="yeti-title" text={S.yeti.heading!} />
+      <p class="sub">{S.yeti.sub}</p>
+    </div>
+  </section>
+
+  <section class="state state-bag" {...attrs('bag')} aria-labelledby="bag-title">
+    <div class="hold wide">
+      <div id="about" class="about">
+        <Title id="bag-title" text={S.bag.heading!} />
+        <p>
+          {about.school}, class of {about.classOf}. From {about.from}.
+        </p>
+        <p class="prompt">{about.body}</p>
+      </div>
+      <h3 class="sr-only">The bag</h3>
+      <BagList />
+    </div>
+  </section>
+
+  <section class="state state-shot" {...attrs('shot')} aria-labelledby="shot-title">
+    <div class="hold">
+      <Title id="shot-title" text={S.shot.heading!} />
+      <p class="sub">Driver, 162 mph off the face, a slight fade to the inside of the dogleg.</p>
+    </div>
+  </section>
+
+  <section class="state state-fairway" {...attrs('fairway')} aria-labelledby="fairway-title">
+    <div class="hold wide">
+      <span id="projects" class="anchor"></span>
+      <Title id="fairway-title" text={S.fairway.heading!} />
+      <Rangefinder entries={projects} />
+    </div>
+  </section>
+
+  <section class="state state-corner" {...attrs('corner')} aria-labelledby="corner-title">
+    <div class="hold wide">
+      <span id="experience" class="anchor"></span>
+      <Title id="corner-title" text={S.corner.heading!} />
+      <Scorecard entries={experience} />
+    </div>
+  </section>
+
+  <section class="state state-pitch" {...attrs('pitch')} aria-labelledby="pitch-title">
+    <div class="hold">
+      <Title id="pitch-title" text={S.pitch.heading!} />
+    </div>
+  </section>
+
+  <section class="state state-green" {...attrs('green')} aria-labelledby="green-title">
+    <div class="hold wide">
+      <Title id="green-title" text={S.green.heading!} />
+      <Markers entries={markers} />
+    </div>
+  </section>
+
+  <section class="state state-porch" {...attrs('porch')} aria-labelledby="porch-title">
+    <div class="hold wide">
+      <Title id="porch-title" text={S.porch.heading!} />
+      <div class="porch-grid">
+        <section aria-labelledby="journal-title">
+          <h3 id="journal-title"><a href="/journal">Journal</a></h3>
+          {posts.length === 0 && <p class="prompt">Nothing written yet.</p>}
+          <ul class="posts">
+            {
+              posts.map((p) => (
+                <li>
+                  <a href={`/journal/${p.id}`}>{p.data.title}</a>
+                  <time datetime={p.data.date.toISOString()}>{fmtDate(p.data.date)}</time>
+                </li>
+              ))
+            }
+          </ul>
+        </section>
+        <section id="song" aria-labelledby="song-title">
+          <h3 id="song-title">Song of the month</h3>
+          <SongPlayer song={song} />
+        </section>
+        <section id="contact" aria-labelledby="contact-title">
+          <h3 id="contact-title">Contact</h3>
+          {
+            contact.links.length ? (
+              <ul class="posts">
+                {contact.links.map((l) => (
+                  <li>
+                    <a href={l.href}>{l.label}</a>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p class="prompt">{contact.prompt}</p>
+            )
+          }
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <Fragment slot="after">
+    <Progress />
+    <Panel />
+  </Fragment>
+</Base>
+
+<style>
+  /* Plain styling. Each state carries a tone that previews the colour arc:
+     silver fog at the tee, warm by the green, dusk on the porch. */
+  .state {
+    position: relative;
+    min-height: calc(var(--vh) * 1vh);
+    padding: 6rem var(--gutter) 4rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    background: var(--tone);
+    color: var(--ink);
+  }
+  .hold {
+    position: sticky;
+    top: 5rem;
+    max-width: 38rem;
+  }
+  .hold.wide {
+    position: static;
+    max-width: 64rem;
+  }
+  .sub {
+    font-family: var(--display);
+    font-size: clamp(1.25rem, 2.4vw, 1.6rem);
+    font-style: italic;
+  }
+  .eyebrow {
+    font-size: 0.8rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+  .choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+  .anchor {
+    position: relative;
+    top: -5rem;
+  }
+  .about {
+    margin-bottom: 2rem;
+  }
+
+  .state-load { --tone: #c3c6c5; }
+  .state-tee { --tone: #c9cccb; }
+  .state-yeti { --tone: #cdcfcb; }
+  .state-bag { --tone: #d2d2cb; }
+  .state-shot { --tone: #d6d4c8; }
+  .state-fairway { --tone: #d6dbc6; }
+  .state-corner { --tone: #dcdcc4; }
+  .state-pitch { --tone: #e2dcc0; }
+  .state-green { --tone: #e6dfc2; }
+  .state-porch {
+    --tone: #1f2431;
+    --ink: #efe6d2;
+    --ink-soft: #c9c0ad;
+  }
+  .state-porch :global(.btn:hover) {
+    border-color: var(--rbz-green);
+  }
+
+  .porch-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: 2.5rem;
+  }
+  .posts {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .posts li {
+    display: grid;
+    padding: 0.35rem 0;
+  }
+  .posts a {
+    min-height: 24px;
+  }
+  .posts time {
+    font-size: 0.85rem;
+    color: var(--ink-soft);
+  }
+
+  @media (max-width: 720px) {
+    .state {
+      padding-top: 5rem;
+      justify-content: flex-end;
+    }
+  }
+</style>
+
+<script>
+  // "Walk the hole" turns sound on, "without sound" keeps it off.
+  document.querySelectorAll<HTMLAnchorElement>('[data-sound]').forEach((a) => {
+    a.addEventListener('click', () => {
+      document.dispatchEvent(new CustomEvent('sound-set', { detail: { on: a.dataset['sound'] === 'on' } }));
+    });
+  });
+
+  // Header and progress ink follow the scene: light ink on the dusk porch.
+  const porch = document.querySelector('#porch');
+  if (porch && 'IntersectionObserver' in window) {
+    new IntersectionObserver(
+      ([e]) => {
+        const dark = !!e && e.isIntersecting;
+        document.body.style.setProperty('--header-ink', dark ? '#efe6d2' : '');
+        document.body.style.setProperty('--header-bg', dark ? '#1f2431' : '');
+      },
+      { rootMargin: '0px 0px -90% 0px' },
+    ).observe(porch);
+  }
+</script>
