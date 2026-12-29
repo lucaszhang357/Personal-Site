@@ -1,0 +1,46 @@
+---
+import { render } from 'astro:content';
+import Entry from '../../layouts/Entry.astro';
+import { published } from '../../lib/content';
+
+export async function getStaticPaths() {
+  return (await published('projects')).map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+}
+const { entry } = Astro.props;
+const { Content } = await render(entry);
+const d = entry.data;
+---
+
+<Entry title={d.title} description={d.summary} backHref="/#fairway" backLabel="Back to the fairway">
+  <p slot="meta" class="kicker">Project · <span class="status">{{ idea: 'Idea', building: 'Building', live: 'Live' }[d.status]}</span></p>
+  <p class="summary">{d.summary}</p>
+  <Content />
+  {
+    Object.keys(d.links).length > 0 && (
+      <ul class="links">
+        {Object.entries(d.links).map(([label, href]) => (
+          <li>
+            <a href={href}>{label}</a>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+  {d.tags.length > 0 && <p class="tags">{d.tags.join(' · ')}</p>}
+</Entry>
+
+<style>
+  .kicker {
+    font-size: 0.8rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .summary {
+    font-family: var(--display);
+    font-size: 1.3rem;
+  }
+  .tags {
+    color: var(--ink-soft);
+    font-size: 0.9rem;
+  }
+</style>

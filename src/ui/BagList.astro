@@ -1,0 +1,72 @@
+---
+/** The 14 clubs as plain HTML. Reachable by keyboard; the 3D bag mirrors this list. */
+import { bag, bagDescription } from '../data/bag';
+---
+
+<p>{bagDescription}</p>
+<ol class="clubs">
+  {
+    bag.map((c) => (
+      <li id={`club-${c.slug}`} style={c.accent ? `--accent:${c.accent}` : undefined}>
+        <details>
+          <summary>
+            <span class="n tnum">{c.n}</span>
+            <span class="name">{c.name}</span>
+          </summary>
+          <dl>
+            {c.setup && (
+              <>
+                <dt>Setup</dt>
+                <dd>{c.setup}</dd>
+              </>
+            )}
+            <dt>Looks</dt>
+            <dd>{c.visual}</dd>
+            <dt>Why it is in the bag</dt>
+            <dd class:list={{ prompt: c.why.startsWith('[') }}>{c.why}</dd>
+          </dl>
+        </details>
+      </li>
+    ))
+  }
+</ol>
+
+<style>
+  .clubs {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    columns: 2 22rem;
+    column-gap: 2.5rem;
+    max-width: 60rem;
+  }
+  li {
+    break-inside: avoid;
+    border-top: 1px solid #0002;
+  }
+  summary {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    min-height: 44px;
+    cursor: pointer;
+  }
+  .n {
+    width: 1.5rem;
+    text-align: right;
+    color: var(--ink-soft);
+  }
+  li[style] .n {
+    box-shadow: inset 0 -3px 0 var(--accent);
+  }
+  dl {
+    margin: 0 0 0.75rem 2.25rem;
+    font-size: 0.9rem;
+  }
+  dt {
+    font-weight: 600;
+  }
+  dd {
+    margin: 0 0 0.4rem;
+  }
+</style>

@@ -1,0 +1,120 @@
+---
+/**
+ * Panels open over a dimmed, blurred scene. Each has a real URL
+ * (/projects/slug), works with Back, traps focus (modal <dialog>),
+ * closes on Escape and returns focus to the same spot on the hole.
+ * Without JS, the links are ordinary links to standalone pages.
+ */
+---
+
+<dialog id="panel" class="panel" aria-labelledby="panel-title">
+  <div class="panel-inner">
+    <button class="btn panel-close" type="button" data-panel-close>Close</button>
+    <div class="panel-body" data-panel-body></div>
+  </div>
+</dialog>
+
+<style>
+  .panel {
+    width: min(42rem, calc(100vw - 2rem));
+    max-height: min(85vh, 60rem);
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: 0 30px 80px -20px rgb(0 0 0 / 0.45);
+  }
+  .panel::backdrop {
+    background: rgb(20 24 23 / 0.45);
+    backdrop-filter: blur(6px);
+  }
+  .panel-inner {
+    position: relative;
+    padding: 1.5rem clamp(1.25rem, 4vw, 2.5rem) 2rem;
+  }
+  .panel-close {
+    float: right;
+    margin: 0 0 1rem 1rem;
+  }
+  .panel-body :global(h1) {
+    font-size: clamp(2rem, 5vw, 2.75rem);
+  }
+  .panel-body :global(.back-to-hole) {
+    display: none;
+  }
+</style>
+
+<script>
+  const dialog = document.querySelector<HTMLDialogElement>('#panel');
+  const body = dialog?.querySelector<HTMLElement>('[data-panel-body]');
+  const homeUrl = location.pathname + location.search;
+
+  if (dialog && body && typeof dialog.showModal === 'function') {
+    let opener: HTMLElement | null = null;
+    let pushed = false;
+
+    const load = async (href: string) => {
+      const res = await fetch(href, { headers: { Accept: 'text/html' } });
+      if (!res.ok) throw new Error(String(res.status));
+      const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+      const content = doc.querySelector('[data-panel-content]');
+      if (!content) throw new Error('no panel content');
+      body.replaceChildren(...[...content.childNodes].map((n) => document.importNode(n, true)));
+      const h = body.querySelector('h1');
+      if (h) h.id = 'panel-title';
+      return doc.title;
+    };
+
+    const open = async (href: string, push: boolean) => {
+      try {
+        const title = await load(href);
+        if (push) {
+          history.pushState({ panel: href, scrollY }, '', href);
+          pushed = true;
+        }
+        document.title = title;
+        if (!dialog.open) dialog.showModal();
+        document.dispatchEvent(new CustomEvent('panel-change', { detail: { open: true } }));
+      } catch {
+        location.href = href; // fall back to the standalone page
+      }
+    };
+
+    const homeTitle = document.title;
+    dialog.addEventListener('close', () => {
+      document.title = homeTitle;
+      document.dispatchEvent(new CustomEvent('panel-change', { detail: { open: false } }));
+      if (pushed && history.state?.panel) {
+        pushed = false;
+        history.back();
+      } else if (location.pathname + location.search !== homeUrl) {
+        history.replaceState(null, '', homeUrl);
+      }
+      opener?.focus({ preventScroll: true });
+    });
+
+    dialog.querySelector('[data-panel-close]')?.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) dialog.close(); // click on the backdrop
+    });
+
+    document.addEventListener('click', (e) => {
+      const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[data-panel]');
+      if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      e.preventDefault();
+      opener = a;
+      void open(a.getAttribute('href')!, true);
+    });
+
+    addEventListener('popstate', (e) => {
+      const href = (e.state as { panel?: string } | null)?.panel;
+      if (href) {
+        void open(href, false);
+      } else if (dialog.open) {
+        pushed = false;
+        dialog.close();
+      }
+    });
+  }
+</script>

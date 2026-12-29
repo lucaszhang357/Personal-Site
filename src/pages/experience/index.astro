@@ -1,0 +1,12 @@
+---
+import Paper from '../../layouts/Paper.astro';
+import Scorecard from '../../ui/Scorecard.astro';
+import { published } from '../../lib/content';
+const experience = await published('experience');
+---
+
+<Paper title="Experience" description="Lucas Zhang's experience, kept like a scorecard.">
+  <h1>The card so far</h1>
+  <Scorecard entries={experience} />
+  <p><a href="/#corner">See it on the hole</a></p>
+</Paper>

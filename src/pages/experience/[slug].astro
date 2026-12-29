@@ -1,0 +1,55 @@
+---
+import { render } from 'astro:content';
+import Entry from '../../layouts/Entry.astro';
+import { published } from '../../lib/content';
+
+export async function getStaticPaths() {
+  return (await published('experience')).map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+}
+const { entry } = Astro.props;
+const { Content } = await render(entry);
+const d = entry.data;
+---
+
+<Entry title={d.title} description={`${d.role}, ${d.org}`} backHref="/#corner" backLabel="Back to the card">
+  <p slot="meta" class="kicker">Experience</p>
+  <dl class="facts">
+    <dt>Organization</dt>
+    <dd>{d.org}</dd>
+    <dt>Role</dt>
+    <dd>{d.role}</dd>
+    <dt>Dates</dt>
+    <dd>{d.end ? `${d.start} – ${d.end}` : d.start}</dd>
+    {
+      d.result && (
+        <>
+          <dt>Result</dt>
+          <dd>{d.result}</dd>
+        </>
+      )
+    }
+  </dl>
+  <ul>
+    {d.bullets.map((b) => <li>{b}</li>)}
+  </ul>
+  <Content />
+</Entry>
+
+<style>
+  .kicker {
+    font-size: 0.8rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .facts {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.25rem 1rem;
+  }
+  dt {
+    font-weight: 600;
+  }
+  dd {
+    margin: 0;
+  }
+</style>

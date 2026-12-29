@@ -1,0 +1,90 @@
+---
+/**
+ * Projects as a rangefinder. Phase 1 is the plain list; the monocular view
+ * (circular mask, reticle, locks) arrives with the scene. Yardages are real
+ * plan distances on the hole, measured from the tee.
+ */
+import type { CollectionEntry } from 'astro:content';
+import { yardsBetween } from '../data/hole';
+interface Props {
+  entries: CollectionEntry<'projects'>[];
+  /** Heading level for each target: h3 under a section h2, h2 under a page h1. */
+  level?: 'h2' | 'h3';
+}
+const { entries, level: H = 'h3' } = Astro.props;
+const from = { x: 0, d: 0 };
+const ranged = entries
+  .map((p) => ({ p, yd: Math.round(yardsBetween(from, p.data.target)) }))
+  .sort((a, b) => a.yd - b.yd);
+const statusLabel = { idea: 'Idea', building: 'Building', live: 'Live' } as const;
+---
+
+<ol class="targets">
+  {entries.length === 0 && <li class="prompt">No projects published yet.</li>}
+  {
+    ranged.map(({ p, yd }) => (
+      <li>
+        <span class="yardage" title="Distance from the tee">
+          {yd}
+          <abbr title="yards">yd</abbr>
+        </span>
+        <div>
+          <H class="target-title">
+            <a href={`/projects/${p.id}`} data-panel>
+              {p.data.title}
+            </a>
+          </H>
+          <p>{p.data.summary}</p>
+          <p class="meta">
+            {statusLabel[p.data.status]}
+            {p.data.tags.length > 0 && <> · {p.data.tags.join(', ')}</>}
+          </p>
+        </div>
+      </li>
+    ))
+  }
+</ol>
+
+<style>
+  .targets {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 1.75rem;
+    max-width: 44rem;
+  }
+  li {
+    display: grid;
+    grid-template-columns: 5.5rem 1fr;
+    gap: 1rem;
+    align-items: baseline;
+  }
+  .yardage {
+    font-family: var(--display);
+    font-size: 2rem;
+    line-height: 1;
+  }
+  .yardage abbr {
+    font-size: 0.9rem;
+    text-decoration: none;
+    margin-left: 0.15em;
+  }
+  .target-title {
+    font-size: 1.5rem;
+    margin-bottom: 0.25rem;
+  }
+  .target-title a {
+    text-decoration: none;
+  }
+  .target-title a:hover {
+    text-decoration: underline;
+  }
+  p {
+    margin-bottom: 0.25rem;
+  }
+  .meta {
+    font-size: 0.85rem;
+    color: var(--ink-soft);
+  }
+</style>
