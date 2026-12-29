@@ -1,0 +1,76 @@
+---
+/** Ball markers. Each coin flips to a two-sentence anecdote. One YAML file per coin. */
+import type { CollectionEntry } from 'astro:content';
+interface Props {
+  entries: CollectionEntry<'markers'>[];
+}
+const { entries } = Astro.props;
+---
+
+<ul class="coins">
+  {entries.length === 0 && <li class="prompt">No markers yet.</li>}
+  {
+    entries.map((m) => (
+      <li>
+        <details>
+          <summary>
+            <span class="coin" aria-hidden="true" />
+            <span class="label">
+              <span class="title">{m.data.title}</span>
+              <span class="from">{m.data.coin}</span>
+            </span>
+          </summary>
+          <p>{m.data.story}</p>
+          {m.data.photo && <img src={m.data.photo} alt="" loading="lazy" width="320" />}
+        </details>
+      </li>
+    ))
+  }
+</ul>
+
+<style>
+  .coins {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    gap: 1rem 2rem;
+    max-width: 60rem;
+  }
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 44px;
+    cursor: pointer;
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  .coin {
+    flex: none;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #f3ecd9, #b8ad92 70%, #8e846b);
+    box-shadow: inset 0 0 0 2px #0002;
+  }
+  details[open] .coin {
+    transform: scaleX(-1);
+  }
+  .label {
+    display: grid;
+  }
+  .title {
+    font-weight: 600;
+  }
+  .from {
+    font-size: 0.85rem;
+    color: var(--ink-soft);
+  }
+  details p {
+    margin: 0.5rem 0 0 3rem;
+  }
+</style>

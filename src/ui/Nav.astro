@@ -1,0 +1,165 @@
+---
+import { nav, site } from '../data/copy';
+interface Props {
+  /** Show the sound toggle (home only, where the scene lives). */
+  sound?: boolean;
+}
+const { sound = false } = Astro.props;
+const path = Astro.url.pathname.replace(/\/$/, '') || '/';
+---
+
+<header class="site-header">
+  <a class="home-link" href="/">{site.name}</a>
+  <nav aria-label="Main">
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav-list">Menu</button>
+    <ul id="nav-list">
+      {
+        nav.map((item) => (
+          <li>
+            <a href={item.href} aria-current={item.href === path ? 'page' : undefined}>
+              {item.label}
+            </a>
+          </li>
+        ))
+      }
+      {
+        sound && (
+          <li>
+            <button class="sound-toggle" type="button" aria-pressed="false" data-sound-toggle>
+              Sound <span class="sound-state">off</span>
+            </button>
+          </li>
+        )
+      }
+    </ul>
+  </nav>
+</header>
+
+<style>
+  .site-header {
+    position: fixed;
+    inset: 0 0 auto 0;
+    z-index: 50;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.25rem var(--gutter);
+    font-size: 0.8125rem;
+    letter-spacing: 0.02em;
+    color: var(--header-ink, var(--ink));
+    background: var(--header-bg, rgb(214 216 212 / 0.94));
+  }
+  .home-link {
+    font-family: var(--display);
+    font-size: 1.05rem;
+    text-decoration: none;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+  ul {
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 0.25rem;
+    margin: 0;
+    padding: 0;
+  }
+  a:not(.home-link),
+  button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 0.55rem;
+    text-decoration: none;
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+  .menu-btn {
+    display: none;
+  }
+  a[aria-current='page'] {
+    text-decoration: underline;
+  }
+  a:hover,
+  button:hover {
+    text-decoration: underline;
+    text-decoration-color: var(--rbz-green);
+    text-decoration-thickness: 2px;
+  }
+  .sound-state {
+    margin-left: 0.3em;
+    font-variant: small-caps;
+  }
+
+  @media (max-width: 720px) {
+    :global(.js) .menu-btn {
+      display: inline-flex;
+    }
+    :global(.js) ul {
+      display: none;
+    }
+    :global(.js) nav.open ul {
+      display: flex;
+      position: absolute;
+      top: 100%;
+      right: 0;
+      left: 0;
+      flex-direction: column;
+      align-items: flex-end;
+      padding: 0.5rem var(--gutter) 1rem;
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 1rem;
+      box-shadow: 0 12px 24px -16px rgb(0 0 0 / 0.35);
+    }
+  }
+</style>
+
+<script>
+  const navEl = document.querySelector<HTMLElement>('.site-header nav');
+  const btn = navEl?.querySelector<HTMLButtonElement>('.menu-btn');
+  if (navEl && btn) {
+    const set = (open: boolean) => {
+      navEl.classList.toggle('open', open);
+      btn.setAttribute('aria-expanded', String(open));
+    };
+    btn.addEventListener('click', () => set(!navEl.classList.contains('open')));
+    navEl.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('a')) set(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && navEl.classList.contains('open')) {
+        set(false);
+        btn.focus();
+      }
+    });
+  }
+
+  // Sound is off until the visitor chooses. No audio exists yet (Phase 9);
+  // this only records the choice so later phases can honour it.
+  const KEY = 'sound';
+  const toggle = document.querySelector<HTMLButtonElement>('[data-sound-toggle]');
+  const render = (on: boolean) => {
+    if (!toggle) return;
+    toggle.setAttribute('aria-pressed', String(on));
+    const s = toggle.querySelector('.sound-state');
+    if (s) s.textContent = on ? 'on' : 'off';
+  };
+  render(localStorage.getItem(KEY) === 'on');
+  toggle?.addEventListener('click', () => {
+    const on = toggle.getAttribute('aria-pressed') !== 'true';
+    localStorage.setItem(KEY, on ? 'on' : 'off');
+    render(on);
+    document.dispatchEvent(new CustomEvent('sound-change', { detail: { on } }));
+  });
+  document.addEventListener('sound-set', (e) => {
+    const on = (e as CustomEvent<{ on: boolean }>).detail.on;
+    localStorage.setItem(KEY, on ? 'on' : 'off');
+    render(on);
+  });
+</script>

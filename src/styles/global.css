@@ -1,0 +1,182 @@
+/* Phase 1: plain styling. The 3D scene arrives in Phase 3 and sits behind this. */
+
+:root {
+  /* The visual thread */
+  --flag-red: #c8322b;
+  --rbz-green: #8fd400;
+  --g440-blue: #2f7fd6;
+  --red-dot: #e0201b;
+  --yeti-white: #f6f1e7;
+
+  --ink: #1b1f1e;
+  --ink-soft: #3d4542;
+  --paper: #f4eee2;
+  --card: #f6efdc;
+  --pencil: #5a5a55;
+
+  --display: 'Sorts Mill Goudy', 'Iowan Old Style', Georgia, serif;
+  --text: 'Libre Franklin', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --measure: 65ch;
+  --gutter: clamp(1.25rem, 4vw, 3.5rem);
+  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-padding-top: 4rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+body {
+  margin: 0;
+  font-family: var(--text);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  color: var(--ink);
+  background: var(--paper);
+  font-variant-numeric: proportional-nums;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.005em;
+  margin: 0 0 0.5em;
+}
+
+h1 {
+  font-size: clamp(2.75rem, 7vw, 5.5rem);
+}
+h2 {
+  font-size: clamp(2rem, 4.5vw, 3.25rem);
+}
+h3 {
+  font-size: 1.5rem;
+}
+
+p {
+  margin: 0 0 1em;
+  max-width: var(--measure);
+}
+
+a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+a:hover {
+  text-decoration-color: var(--rbz-green);
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+.tnum,
+table,
+.yardage {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -4rem;
+  z-index: 100;
+  padding: 0.75rem 1rem;
+  background: var(--ink);
+  color: var(--paper);
+}
+.skip-link:focus {
+  top: 1rem;
+}
+
+.prompt {
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+/* Buttons and touch targets: 44 px minimum. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.5rem 1.1rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  text-decoration: none;
+  cursor: pointer;
+  font-size: 0.95rem;
+}
+.btn:hover {
+  border-color: var(--rbz-green);
+  box-shadow: inset 0 0 0 1px var(--rbz-green);
+}
+
+/* Letter-by-letter titles. Letters are hidden from assistive tech;
+   the full string is in a visually hidden span. */
+.title-letters {
+  display: inline;
+}
+.title-letters .w {
+  display: inline-block;
+  white-space: nowrap;
+}
+.title-letters .w > span {
+  display: inline-block;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .js .resolve .title-letters .w > span {
+    opacity: 0;
+    filter: blur(8px);
+    transition:
+      opacity 700ms var(--ease-expo),
+      filter 700ms var(--ease-expo);
+    transition-delay: calc(var(--i) * 40ms);
+  }
+  .js .resolve.is-in .title-letters .w > span {
+    opacity: 1;
+    filter: blur(0);
+  }
+}

@@ -1,0 +1,134 @@
+---
+/** Experience as a scorecard: a real HTML table on cream stock. */
+import type { CollectionEntry } from 'astro:content';
+interface Props {
+  entries: CollectionEntry<'experience'>[];
+}
+const { entries } = Astro.props;
+const dates = (e: CollectionEntry<'experience'>) => (e.data.end ? `${e.data.start} – ${e.data.end}` : e.data.start);
+---
+
+<div class="card" role="region" aria-labelledby="scorecard-caption" tabindex="0">
+  <table>
+    <caption id="scorecard-caption">Experience, kept like a scorecard. Circled rows are the ones I am proudest of.</caption>
+    <thead>
+      <tr>
+        <th scope="col">Hole</th>
+        <th scope="col">Role or competition</th>
+        <th scope="col">Dates</th>
+        <th scope="col">What I did</th>
+        <th scope="col">Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      {
+        entries.length === 0 && (
+          <tr>
+            <td colspan="5" class="prompt">Nothing on the card yet.</td>
+          </tr>
+        )
+      }
+      {
+        entries.map((e, i) => (
+          <tr class:list={{ circled: e.data.circled }}>
+            <td class="hole">
+              <span class="num">{i + 1}</span>
+              {e.data.circled && <span class="sr-only"> (circled)</span>}
+            </td>
+            <th scope="row">
+              <a href={`/experience/${e.id}`} data-panel>
+                {e.data.title}
+              </a>
+              <span class="org">
+                {e.data.role}, {e.data.org}
+              </span>
+            </th>
+            <td class="dates">{dates(e)}</td>
+            <td>
+              <ul>
+                {e.data.bullets.map((b) => (
+                  <li>{b}</li>
+                ))}
+              </ul>
+            </td>
+            <td>{e.data.result ?? '–'}</td>
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+</div>
+
+<style>
+  .card:focus-visible {
+    outline-offset: 4px;
+  }
+  .card {
+    background: var(--card);
+    color: var(--ink);
+    border: 1px solid #c9bfa5;
+    padding: 1rem;
+    overflow-x: auto;
+    box-shadow: 0 1px 0 #fff8 inset;
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    min-width: 44rem;
+    font-size: 0.9rem;
+  }
+  caption {
+    text-align: left;
+    font-family: var(--display);
+    font-size: 1.05rem;
+    padding-bottom: 0.75rem;
+  }
+  th,
+  td {
+    border: 1px solid #b9ae92;
+    padding: 0.5rem 0.6rem;
+    vertical-align: top;
+    text-align: left;
+  }
+  thead th {
+    font-size: 0.75rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    font-weight: 600;
+    background: #ebe1c6;
+  }
+  tbody th {
+    font-weight: 600;
+  }
+  .org {
+    display: block;
+    font-weight: 400;
+    color: var(--ink-soft);
+  }
+  .hole {
+    text-align: center;
+    width: 3.5rem;
+  }
+  .num {
+    display: inline-grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    font-family: var(--display);
+    font-size: 1.15rem;
+  }
+  /* Pencil circle around the ones I am proudest of. */
+  .circled .num {
+    border: 1.5px solid var(--pencil);
+    border-radius: 50% 46% 52% 48% / 48% 52% 46% 54%;
+    transform: rotate(-8deg);
+  }
+  ul {
+    margin: 0;
+    padding-left: 1rem;
+  }
+  a {
+    display: inline-block;
+    min-height: 24px;
+  }
+</style>

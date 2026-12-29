@@ -1,0 +1,104 @@
+---
+/**
+ * Song of the month. The official Spotify or Apple Music embed loads only
+ * when the visitor asks for it, so nothing third-party loads by default.
+ * (The JBL Flip on the bag and its volume control arrive in Phase 9.)
+ */
+import type { CollectionEntry } from 'astro:content';
+interface Props {
+  song: CollectionEntry<'songs'> | undefined;
+}
+const { song } = Astro.props;
+
+function embedUrl(s: CollectionEntry<'songs'>['data']): { src: string; height: number } | undefined {
+  if (s.spotifyUrl) {
+    const u = new URL(s.spotifyUrl);
+    return { src: `https://open.spotify.com/embed${u.pathname.replace(/^\/intl-[a-z]+/, '')}`, height: 152 };
+  }
+  if (s.appleUrl) {
+    const u = new URL(s.appleUrl);
+    return { src: `https://embed.music.apple.com${u.pathname}${u.search}`, height: 175 };
+  }
+  return undefined;
+}
+const monthLabel = (m: string) =>
+  new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const embed = song ? embedUrl(song.data) : undefined;
+---
+
+<div class="song">
+  {
+    song ? (
+      <>
+        <div class="meta">
+          {song.data.cover && <img class="cover" src={song.data.cover} alt="" width="96" height="96" />}
+          <div>
+            <p class="month">{monthLabel(song.data.month)}</p>
+            <h3>{song.data.title}</h3>
+            <p class="artist">{song.data.artist}</p>
+          </div>
+        </div>
+        <p>{song.data.why}</p>
+        {embed && (
+          <div class="embed" data-embed-src={embed.src} data-embed-height={embed.height}>
+            <button class="btn" type="button" data-embed-load>
+              Load the player
+            </button>
+            <p class="note">Loads the official player from a third party.</p>
+          </div>
+        )}
+      </>
+    ) : (
+      <p class="prompt">No song this month yet.</p>
+    )
+  }
+</div>
+
+<style>
+  .meta {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    margin-bottom: 0.75rem;
+  }
+  .cover {
+    border-radius: 3px;
+  }
+  .month {
+    margin: 0;
+    font-size: 0.8rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  h3 {
+    margin: 0;
+  }
+  .artist {
+    margin: 0;
+  }
+  .note {
+    font-size: 0.8rem;
+    margin-top: 0.4rem;
+  }
+  .embed :global(iframe) {
+    width: 100%;
+    max-width: 30rem;
+    border: 0;
+    border-radius: 12px;
+  }
+</style>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-embed-src]').forEach((box) => {
+    box.querySelector('[data-embed-load]')?.addEventListener('click', () => {
+      const f = document.createElement('iframe');
+      f.src = box.dataset['embedSrc']!;
+      f.height = box.dataset['embedHeight'] ?? '152';
+      f.title = 'Song of the month player';
+      f.loading = 'lazy';
+      f.allow = 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture';
+      box.replaceChildren(f);
+      document.dispatchEvent(new CustomEvent('song-embed-open'));
+    });
+  });
+</script>

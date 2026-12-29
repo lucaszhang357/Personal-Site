@@ -1,0 +1,34 @@
+---
+/**
+ * A heading that resolves letter by letter out of blur.
+ * Split visually only: the full string is read by assistive tech once,
+ * and the per-letter spans are aria-hidden. Words never break mid-word.
+ */
+interface Props {
+  text: string;
+  as?: 'h1' | 'h2' | 'h3';
+  id?: string;
+  class?: string;
+}
+const { text, as: Tag = 'h2', id, class: cls } = Astro.props;
+let i = 0;
+const words = text.split(' ').map((w) => [...w].map((ch) => ({ ch, i: i++ })));
+---
+
+<Tag id={id} class:list={['resolve', cls]}>
+  <span class="sr-only">{text}</span>
+  <span class="title-letters" aria-hidden="true">
+    {
+      words.map((letters, wi) => (
+        <>
+          <span class="w">
+            {letters.map(({ ch, i }) => (
+              <span style={`--i:${i}`}>{ch}</span>
+            ))}
+          </span>
+          {wi < words.length - 1 && ' '}
+        </>
+      ))
+    }
+  </span>
+</Tag>

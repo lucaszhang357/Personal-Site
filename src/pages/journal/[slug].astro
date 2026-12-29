@@ -1,0 +1,35 @@
+---
+import { render } from 'astro:content';
+import Paper from '../../layouts/Paper.astro';
+import { published, fmtDate } from '../../lib/content';
+
+export async function getStaticPaths() {
+  return (await published('blog')).map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+}
+const { entry } = Astro.props;
+const { Content } = await render(entry);
+const d = entry.data;
+---
+
+<Paper title={d.title} description={d.description} ogType="article">
+  <article>
+    <p class="kicker"><a href="/journal">Journal</a></p>
+    <h1>{d.title}</h1>
+    <time datetime={d.date.toISOString()}>{fmtDate(d.date)}</time>
+    <div class="prose">
+      <Content />
+    </div>
+  </article>
+</Paper>
+
+<style>
+  .kicker {
+    font-size: 0.85rem;
+  }
+  time {
+    display: block;
+    color: var(--ink-soft);
+    font-size: 0.9rem;
+    margin-bottom: 2rem;
+  }
+</style>

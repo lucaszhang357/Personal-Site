@@ -1,0 +1,54 @@
+---
+import Paper from '../../layouts/Paper.astro';
+import { published, fmtDate } from '../../lib/content';
+const posts = (await published('blog')).sort((a, b) => +b.data.date - +a.data.date);
+---
+
+<Paper title="Journal" description="Lucas Zhang's journal.">
+  <h1>Journal</h1>
+  <p class="rss"><a href="/journal/rss.xml">RSS feed</a></p>
+  {posts.length === 0 && <p class="prompt">Nothing written yet.</p>}
+  <ol class="posts">
+    {
+      posts.map((p) => (
+        <li>
+          <h2>
+            <a href={`/journal/${p.id}`}>{p.data.title}</a>
+          </h2>
+          <time datetime={p.data.date.toISOString()}>{fmtDate(p.data.date)}</time>
+          <p>{p.data.description}</p>
+        </li>
+      ))
+    }
+  </ol>
+</Paper>
+
+<style>
+  .rss {
+    font-size: 0.9rem;
+  }
+  .posts {
+    list-style: none;
+    padding: 0;
+    margin: 2.5rem 0 0;
+    display: grid;
+    gap: 2.25rem;
+  }
+  h2 {
+    font-size: 1.75rem;
+    margin-bottom: 0.2rem;
+  }
+  h2 a {
+    text-decoration: none;
+  }
+  h2 a:hover {
+    text-decoration: underline;
+  }
+  time {
+    font-size: 0.85rem;
+    color: var(--ink-soft);
+  }
+  p {
+    margin-top: 0.4rem;
+  }
+</style>

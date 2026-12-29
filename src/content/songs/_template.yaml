@@ -1,0 +1,8 @@
+# Copy to e.g. 2027-01.yaml (no leading underscore) to publish a song of the month.
+month: "YYYY-MM"
+title: "[Song title]"
+artist: "[Artist]"
+why: "[A line or two on why this one, this month.]"
+# spotifyUrl: "https://open.spotify.com/track/..."
+# appleUrl: "https://music.apple.com/..."
+# cover: "/covers/YYYY-MM.jpg"

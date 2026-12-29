@@ -1,0 +1,7 @@
+# One coin per file. Copy this file to add a ball marker.
+title: "[Marker title]"
+story: "[Two sentences, in your voice.]"
+# photo: "/markers/photo.jpg"
+coin: "[Course the coin is from, e.g. Yardley Country Club]"
+position: { x: 12, d: 290 } # where the coin lies on the green, in yards
+draft: true
