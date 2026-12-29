@@ -3,7 +3,9 @@ import Base from '../layouts/Base.astro';
 import Panel from '../ui/Panel.astro';
 import { published } from '../lib/content';
 import type { GameData } from '../scene/Game';
+import { footage } from '../data/footage';
 
+const hero = footage['01-tee'];
 const projects = await published('projects');
 const markers = await published('markers');
 const data: GameData = {
@@ -15,6 +17,27 @@ const data: GameData = {
 <Base home bodyClass="game" description="Play the first hole at Yardley with Lucas Zhang's bag. Pick the driver or the 3i, hit it, and find his projects, experience and journal around the course.">
   <h1 class="sr-only">Lucas Zhang: play No. 1</h1>
   <canvas id="hole" aria-hidden="true"></canvas>
+
+  <!-- Photoreal footage at the hero moments (empty until Lucas's clips are encoded). -->
+  <div id="cinema" class="cinema" data-clip={hero ? '01-tee' : undefined} hidden={!hero}>
+    <img data-still alt="" decoding="async" fetchpriority="high"
+      src={hero?.still.desktop}
+      srcset={hero ? `${hero.still.mobile} 1280w, ${hero.still.desktop} 1920w` : undefined}
+      sizes="100vw" hidden={!hero} />
+    <video aria-hidden="true" muted playsinline disablepictureinpicture></video>
+    <video aria-hidden="true" muted playsinline disablepictureinpicture></video>
+    <canvas data-overlay aria-hidden="true"></canvas>
+    <div class="fog" data-fog></div>
+    {hero && (
+      <section class="hero" data-hero aria-labelledby="hero-title">
+        <h2 id="hero-title">Lucas Zhang</h2>
+        <p>Student, builder, 1st tee at Yardley.</p>
+        <button class="pill hero-go" type="button" data-hero-go>Walk onto the tee</button>
+      </section>
+    )}
+    <button class="pill ghost skip" type="button" data-skip hidden>Skip <kbd>Esc</kbd></button>
+  </div>
+  <div class="grain" aria-hidden="true"></div>
 
   <div class="loading" data-loading>
     <p>Laying out No. 1…</p>
@@ -338,17 +361,156 @@ const data: GameData = {
       font-size: 0.85rem;
     }
   }
+
+  /* ---------- photoreal footage ---------- */
+  .cinema {
+    position: fixed;
+    inset: 0;
+    z-index: 8;
+    overflow: hidden;
+    background: #c9cccb;
+  }
+  .cinema[hidden] {
+    display: none;
+  }
+  .cinema img,
+  .cinema video,
+  .cinema canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .cinema img[hidden] {
+    display: none;
+  }
+  .cinema video {
+    opacity: 0;
+  }
+  .cinema canvas {
+    pointer-events: none;
+  }
+  .fog {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition-property: opacity;
+    transition-timing-function: ease-in-out;
+    background:
+      radial-gradient(120% 80% at 70% 60%, rgb(214 216 213 / 0.96), rgb(190 195 193 / 0.98) 60%, rgb(172 178 177));
+  }
+  .hero {
+    position: absolute;
+    top: clamp(5rem, 16vh, 10rem);
+    left: var(--gutter);
+    max-width: 30rem;
+    color: var(--ink);
+  }
+  .hero h2 {
+    font-size: clamp(2.6rem, 6vw, 4.5rem);
+    line-height: 1;
+    margin: 0 0 0.6rem;
+    font-weight: 400;
+  }
+  .hero p {
+    font-size: 1.05rem;
+    margin: 0 0 1.4rem;
+  }
+  .skip {
+    position: absolute;
+    right: var(--gutter);
+    bottom: 1rem;
+  }
+  .skip[hidden] {
+    display: none;
+  }
+  :global(body.cinema-on) .hud {
+    visibility: hidden;
+  }
+
+  /* One shared, animated grain over the footage and the live hole, so both read as one camera. */
+  .grain {
+    position: fixed;
+    inset: -50%;
+    z-index: 9;
+    pointer-events: none;
+    opacity: 0.1;
+    mix-blend-mode: overlay;
+    background-size: 256px 256px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .grain {
+      animation: grain 0.333s steps(1) infinite;
+    }
+  }
+  @keyframes grain {
+    0% { transform: translate(0, 0); }
+    12.5% { transform: translate(-7%, 4%); }
+    25% { transform: translate(5%, -9%); }
+    37.5% { transform: translate(-11%, -3%); }
+    50% { transform: translate(9%, 8%); }
+    62.5% { transform: translate(-4%, 11%); }
+    75% { transform: translate(12%, -6%); }
+    87.5% { transform: translate(-9%, -10%); }
+  }
 </style>
 
 <script>
   import { Game, canPlay, type GameData } from '../scene/Game';
+  import { Cinema } from '../scene/footage/Cinema';
 
   const canvas = document.querySelector<HTMLCanvasElement>('#hole')!;
   const hud = document.querySelector<HTMLElement>('#hud')!;
   const loading = document.querySelector<HTMLElement>('[data-loading]')!;
   const data = JSON.parse(document.querySelector('#game-data')!.textContent || '{}') as GameData;
+  const cinemaEl = document.querySelector<HTMLElement>('#cinema')!;
+  const cinema = new Cinema(cinemaEl);
+  const skipBtn = cinemaEl.querySelector<HTMLButtonElement>('[data-skip]')!;
+  const playable = canPlay();
 
-  if (!canPlay()) {
+  // Film grain: one noise tile, jumped around at 24 fps.
+  {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const g = c.getContext('2d')!;
+    const img = g.createImageData(256, 256);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = 128 + (Math.random() + Math.random() + Math.random() - 1.5) * 90;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    document.querySelector<HTMLElement>('.grain')!.style.backgroundImage = `url(${c.toDataURL()})`;
+  }
+
+  const cinemaOn = (on: boolean) => document.body.classList.toggle('cinema-on', on);
+  skipBtn.addEventListener('click', () => cinema.skip());
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && cinema.active) cinema.skip();
+  });
+
+  // State 01: the first tee as footage, until the visitor walks on.
+  const heroGo = cinemaEl.querySelector<HTMLButtonElement>('[data-hero-go]');
+  let heroGone: () => void = () => undefined;
+  const heroDone = new Promise<void>((r) => (heroGone = r));
+  if (!heroGo) heroGone();
+  if (heroGo) {
+    cinemaOn(true);
+    cinema.loop('01-tee', false);
+    heroGo.addEventListener('click', async () => {
+      if (!playable) return location.assign('/guide');
+      heroGo.disabled = true;
+      await cinema.leave();
+      cinemaEl.querySelector('[data-hero]')?.remove();
+      cinemaOn(false);
+      heroGone();
+      hud.querySelector<HTMLButtonElement>('[data-act="driver"]')?.focus();
+    });
+  }
+
+  if (!playable) {
     loading.hidden = true;
     document.querySelector<HTMLElement>('[data-fallback]')!.hidden = false;
     hud.hidden = true;
@@ -358,9 +520,31 @@ const data: GameData = {
       setTimeout(async () => {
         await document.fonts.ready;
         const game = new Game(canvas, hud, data);
+        if (cinema.has('04-strike')) {
+          // State 04: the strike as footage, the ball drawn from the flight model.
+          game.onDrive = async (shot, settle) => {
+            cinemaOn(true);
+            skipBtn.hidden = false;
+            skipBtn.focus({ preventScroll: true });
+            try {
+              await cinema.strike(shot);
+            } finally {
+              skipBtn.hidden = true;
+              await settle();
+              await cinema.leave();
+              cinemaOn(false);
+              hud.querySelector<HTMLButtonElement>('[data-act="hit"]')?.focus({ preventScroll: true });
+            }
+          };
+        }
         await game.warm();
         loading.hidden = true;
         (window as unknown as { game: Game }).game = game;
+        if (import.meta.env.DEV && new URLSearchParams(location.search).has('calibrate')) {
+          await heroDone;
+          const { calibrate } = await import('../scene/footage/Calibrate');
+          calibrate(cinema, cinemaEl);
+        }
       }, 30),
     );
   }

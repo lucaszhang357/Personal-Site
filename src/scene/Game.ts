@@ -67,6 +67,10 @@ export class Game {
   private hoverClub: string | null = null;
   private running = true;
   private wantsRender = true;
+  /** Set by the page when photoreal footage covers the drive (shot 04). */
+  onDrive: ((shot: Shot, settle: () => Promise<void>) => Promise<void>) | null = null;
+  private trackPaused = false;
+  private snap = false;
 
   // Camera springs (critically damped).
   private camPos = new Vector3();
@@ -294,6 +298,13 @@ export class Game {
       this.strokes = 1;
       this.startTrack(this.buildTrack(s, this.ballPos));
       this.say('');
+      if (this.tee === 'driver' && this.onDrive) {
+        // The footage plays the swing and flight; the live ball waits, then
+        // lands at rest under the fog before the dissolve back.
+        this.trackPaused = true;
+        const settle = async () => { this.settleFlight(); await this.nextFrame(); };
+        this.onDrive(s, settle).catch(() => undefined).finally(() => this.settleFlight());
+      }
     } else if (this.phase === 'rest') {
       this.next();
     }
@@ -337,6 +348,19 @@ export class Game {
       if (carry < want) lo = mid; else hi = mid;
     }
     this.startTrack(this.buildTrack({ ...pitch, mph: best, launchDeg: launch, startDeg }, this.ballPos, true));
+  }
+
+  /** Jump the current flight to rest and cut the camera there. */
+  settleFlight() {
+    this.trackPaused = false;
+    if (this.phase !== 'flight' || !this.track) return;
+    this.trackT = this.track.t[this.track.t.length - 1]! + 0.4;
+    this.snap = true;
+  }
+
+  /** Resolves after the next rendered frame. */
+  nextFrame() {
+    return new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
   }
 
   retee() {
@@ -668,7 +692,7 @@ export class Game {
   }
 
   private stepTrack(dt: number) {
-    if (this.phase !== 'flight' || !this.track) return;
+    if (this.phase !== 'flight' || !this.track || this.trackPaused) return;
     this.trackT += dt; // real time, never scrubbed
     const tr = this.track;
     const end = tr.t[tr.t.length - 1]!;
@@ -701,6 +725,14 @@ export class Game {
       const holed = this.ballPos.distanceTo(pinWorld()) < 0.1;
       this.phase = holed ? 'holed' : 'rest';
       this.setGoalRest();
+      if (this.snap) {
+        this.snap = false;
+        this.camPos.copy(this.goalPos);
+        this.lookPos.copy(this.goalLook);
+        this.camVel.set(0, 0, 0);
+        this.lookVel.set(0, 0, 0);
+        this.camera.fov = this.goalFov;
+      }
       this.updateHud();
     }
   }
