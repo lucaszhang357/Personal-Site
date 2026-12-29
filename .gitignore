@@ -1,0 +1,10 @@
+# Private reference material (photos, swing video). Never shipped.
+reference/
+
+node_modules/
+dist/
+.astro/
+.env
+.env.*
+.DS_Store
+*.log
