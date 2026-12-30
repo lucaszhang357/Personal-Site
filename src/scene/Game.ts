@@ -642,7 +642,7 @@ export class Game {
     const set = (sel: string, txt: string) => { const e = h.querySelector(sel); if (e) e.textContent = txt; };
     set('[data-to-pin]', `${toPin}`);
     set('[data-strokes]', `${this.strokes}`);
-    set('[data-club]', this.tee && this.phase === 'address' ? `${teeShots[this.tee].label} · ${teeShots[this.tee].club}` : this.phase === 'choose' ? 'Choose a club from the bag' : '');
+    set('[data-club]', this.tee && this.phase === 'address' ? `${teeShots[this.tee].label} · ${teeShots[this.tee].club}` : this.phase === 'choose' ? 'Choose a club' : '');
     set('[data-aim]', this.aimDeg === 0 ? 'Straight' : `${Math.abs(this.aimDeg)}° ${this.aimDeg < 0 ? 'left' : 'right'}`);
     h.querySelectorAll<HTMLButtonElement>('[data-act="driver"],[data-act="dhy"]').forEach((b) => b.setAttribute('aria-pressed', String(this.tee === b.dataset['act'])));
     const next = h.querySelector<HTMLElement>('[data-act="hit"]');

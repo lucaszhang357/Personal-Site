@@ -14,7 +14,7 @@ const data: GameData = {
 };
 ---
 
-<Base home bodyClass="game" description="Play the first hole at Yardley with Lucas Zhang's bag. Pick the driver or the 3i, hit it, and find his projects, experience and journal around the course.">
+<Base home bodyClass="game" description="Play the first hole at Yardley with Lucas Zhang's bag. Pick the driver or the Adams Super DHy, hit it, and find his projects, experience and journal around the course.">
   <h1 class="sr-only">Lucas Zhang: play No. 1</h1>
   <canvas id="hole" aria-hidden="true"></canvas>
 
@@ -55,42 +55,58 @@ const data: GameData = {
   </noscript>
 
   <div id="hud" class="hud" data-phase="choose" data-view="play">
-    <section class="card-box" aria-label="Scorecard">
-      <p class="hole">No. 1 <span>Par 4 · 328 yds</span></p>
-      <p class="stats">
-        <span>Stroke <b data-strokes>0</b></span>
-        <span><b data-to-pin>328</b> yds to pin</span>
-      </p>
-    </section>
+    <!-- Top left: the card, then whatever the hole has to say. Kept above 40% height. -->
+    <div class="stack">
+      <section class="card-box" aria-label="Scorecard">
+        <p class="hole">No. 1 <span>Par 4 · 328 yds</span></p>
+        <p class="stats">
+          <span>Stroke <b data-strokes>0</b></span>
+          <span><b data-to-pin>328</b> yds to pin</span>
+        </p>
+      </section>
+
+      <p class="msg" data-msg aria-live="polite"></p>
+
+      <section class="caption" data-caption hidden aria-live="polite">
+        <button class="x" type="button" aria-label="Close" onclick="this.parentElement.hidden = true">×</button>
+        <h2 data-cap-title></h2>
+        <p class="spec" data-cap-spec></p>
+        <p data-cap-line></p>
+      </section>
+    </div>
+
+    <!-- Top right: the plan of the hole, with the aim line and landing spot. -->
+    <figure class="minimap" data-minimap>
+      <canvas data-minimap-canvas role="img" aria-label="Plan of No. 1."></canvas>
+    </figure>
 
     <p class="tip" data-tip hidden></p>
 
-    <section class="caption" data-caption hidden aria-live="polite">
-      <button class="x" type="button" aria-label="Close" onclick="this.parentElement.hidden = true">×</button>
-      <h2 data-cap-title></h2>
-      <p class="spec" data-cap-spec></p>
-      <p data-cap-line></p>
-    </section>
-
+    <!-- Bottom right: club, aim, hit. Everything else lives in More. -->
     <section class="controls" aria-label="Shot controls">
-      <p class="msg" data-msg aria-live="polite"></p>
       <p class="club" data-club></p>
       <div class="row tee-row">
-        <button class="pill" type="button" data-act="driver" aria-pressed="false">Driver <kbd>1</kbd></button>
-        <button class="pill" type="button" data-act="dhy" aria-pressed="false">3i <kbd>2</kbd></button>
+        <button class="pill" type="button" data-act="driver" aria-pressed="false" aria-keyshortcuts="1">Driver <kbd>1</kbd></button>
+        <button class="pill" type="button" data-act="dhy" aria-pressed="false" aria-keyshortcuts="2">DHy 18° <kbd>2</kbd></button>
       </div>
       <div class="row aim-row">
-        <button class="pill" type="button" data-act="aim-left" aria-label="Aim left">◀</button>
+        <button class="pill" type="button" data-act="aim-left" aria-label="Aim left" aria-keyshortcuts="ArrowLeft">◀</button>
         <span class="aim" data-aim>Straight</span>
-        <button class="pill" type="button" data-act="aim-right" aria-label="Aim right">▶</button>
-        <button class="pill hit" type="button" data-act="hit" disabled>Hit it</button>
+        <button class="pill" type="button" data-act="aim-right" aria-label="Aim right" aria-keyshortcuts="ArrowRight">▶</button>
       </div>
-      <div class="row util-row">
-        <button class="pill ghost back-bag" type="button" data-act="bag">Back to the bag</button>
-        <button class="pill ghost" type="button" data-act="look">Look around <kbd>L</kbd></button>
-        <button class="pill ghost" type="button" data-act="map">Map <kbd>M</kbd></button>
-        <button class="pill ghost" type="button" data-act="retee">Re-tee <kbd>R</kbd></button>
-        <a class="pill ghost page-link" href="/guide">Read it as a page</a>
+      <div class="row go-row">
+        <button class="pill ghost to-play" type="button" data-act="play" aria-keyshortcuts="Escape">Back to the shot <kbd>Esc</kbd></button>
+        <div class="more">
+          <button class="pill ghost more-btn" type="button" data-more aria-expanded="false" aria-controls="hud-menu">More</button>
+          <ul class="menu" id="hud-menu" data-menu aria-label="More" hidden>
+            <li class="back-bag"><button type="button" data-act="bag">Back to the bag</button></li>
+            <li><button type="button" data-act="look" aria-pressed="false" aria-keyshortcuts="L">Look around <kbd>L</kbd></button></li>
+            <li><button type="button" data-act="map" aria-pressed="false" aria-keyshortcuts="M">Map <kbd>M</kbd></button></li>
+            <li><button type="button" data-act="retee" aria-keyshortcuts="R">Re-tee <kbd>R</kbd></button></li>
+            <li><a href="/guide">Read it as a page</a></li>
+          </ul>
+        </div>
+        <button class="pill hit" type="button" data-act="hit" disabled aria-keyshortcuts="Space">Hit it</button>
       </div>
     </section>
   </div>
@@ -138,6 +154,11 @@ const data: GameData = {
     display: none;
   }
 
+  /*
+   * Layout keeps the play clear: the golfer (left 25-50% of width, 40-95% of
+   * height), the ball (centre) and the landing area (upper middle). Top left
+   * and top right hold small cards; the controls sit bottom right.
+   */
   .hud {
     position: fixed;
     inset: 0;
@@ -145,41 +166,70 @@ const data: GameData = {
     z-index: 10;
     color: #fbf8f1;
     font-size: 0.9rem;
+    --hud-top: 3.5rem;
+    --hud-edge: clamp(0.75rem, 2.2vw, 2rem);
+    --map-w: clamp(5.5rem, 9vw, 8.5rem);
   }
-  .hud > * {
+  .hud > *,
+  .stack > * {
     pointer-events: auto;
   }
   .hud p {
     margin: 0;
   }
-  .card-box {
+  .stack {
     position: absolute;
-    top: 3.75rem;
-    left: var(--gutter);
-    background: var(--card);
+    top: var(--hud-top);
+    left: var(--hud-edge);
+    width: min(19rem, calc(100vw - 2 * var(--hud-edge) - var(--map-w) - 0.75rem));
+    max-height: calc(40vh - var(--hud-top));
+    max-height: calc(40dvh - var(--hud-top));
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.4rem;
+    pointer-events: none !important;
+  }
+  .card-box {
+    background: rgb(246 239 220 / 0.92);
     color: var(--ink);
-    border: 1px solid #b9ae92;
-    padding: 0.6rem 0.9rem;
-    min-width: 11rem;
+    border: 1px solid rgb(185 174 146 / 0.9);
+    border-radius: 2px;
+    padding: 0.4rem 0.65rem 0.45rem;
     font-variant-numeric: tabular-nums;
+    flex: none;
   }
   .hole {
     font-family: var(--display);
-    font-size: 1.35rem;
-    line-height: 1.1;
+    font-size: 1.05rem;
+    line-height: 1.15;
   }
   .hole span {
-    display: block;
     font-family: var(--text);
-    font-size: 0.75rem;
+    font-size: 0.68rem;
     letter-spacing: 0.08em;
     text-transform: uppercase;
+    margin-left: 0.35rem;
+    color: var(--ink-soft);
   }
   .stats {
     display: flex;
-    gap: 0.9rem;
-    margin-top: 0.4rem !important;
-    font-size: 0.85rem;
+    gap: 0.75rem;
+    margin-top: 0.15rem !important;
+    font-size: 0.76rem;
+  }
+  .msg {
+    flex: none;
+    max-width: 100%;
+    background: rgb(27 31 30 / 0.62);
+    color: var(--yeti-white);
+    border-radius: 2px;
+    padding: 0.3rem 0.6rem;
+    font-size: 0.8rem;
+    line-height: 1.35;
+  }
+  .msg:empty {
+    display: none;
   }
   .tip {
     position: fixed;
@@ -194,84 +244,114 @@ const data: GameData = {
     white-space: nowrap;
   }
   .tip[hidden],
-  .caption[hidden] {
+  .caption[hidden],
+  .menu[hidden] {
     display: none;
   }
   .caption {
-    position: absolute;
-    right: var(--gutter);
-    top: 3.75rem;
-    width: min(22rem, calc(100vw - 2 * var(--gutter)));
-    background: var(--card);
+    position: relative;
+    min-height: 0;
+    overflow: auto;
+    max-width: 100%;
+    background: rgb(246 239 220 / 0.94);
     color: var(--ink);
-    border: 1px solid #b9ae92;
-    padding: 0.9rem 1rem 1rem;
+    border: 1px solid rgb(185 174 146 / 0.9);
+    border-radius: 2px;
+    padding: 0.5rem 0.7rem 0.6rem;
+    font-size: 0.8rem;
+    line-height: 1.4;
   }
   .caption h2 {
-    font-size: 1.4rem;
-    margin: 0 2rem 0.3rem 0;
+    font-size: 1.05rem;
+    margin: 0 2.25rem 0.15rem 0;
   }
   .caption .spec {
-    font-size: 0.8rem;
+    font-size: 0.72rem;
     color: var(--ink-soft);
-    margin-bottom: 0.5rem !important;
+    margin-bottom: 0.3rem !important;
   }
   .caption .x {
     position: absolute;
-    right: 0.25rem;
-    top: 0.25rem;
+    right: 0;
+    top: 0;
     width: 44px;
     height: 44px;
     border: 0;
     background: none;
-    font-size: 1.4rem;
+    color: inherit;
+    font-size: 1.2rem;
     cursor: pointer;
   }
 
+  /* ---------- mini-map ---------- */
+  .minimap {
+    position: absolute;
+    top: var(--hud-top);
+    right: var(--hud-edge);
+    margin: 0;
+    width: var(--map-w);
+    aspect-ratio: 144 / 350;
+    max-height: calc(40vh - var(--hud-top));
+    max-height: calc(40dvh - var(--hud-top));
+    background: rgb(246 239 220 / 0.9);
+    border: 1px solid rgb(185 174 146 / 0.9);
+    border-radius: 2px;
+    pointer-events: none !important;
+  }
+  .minimap canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .hud[data-view='map'] .minimap {
+    display: none;
+  }
+
+  /* ---------- controls, bottom right ---------- */
   .controls {
     position: absolute;
-    left: 50%;
-    bottom: 1.25rem;
-    transform: translateX(-50%);
-    width: min(44rem, calc(100vw - 1.5rem));
-    display: grid;
-    justify-items: center;
-    gap: 0.5rem;
-    text-align: center;
-  }
-  .msg,
-  .club {
-    text-shadow: 0 1px 3px rgb(0 0 0 / 0.85), 0 0 12px rgb(0 0 0 / 0.5);
-  }
-  .msg {
-    font-family: var(--display);
-    font-size: 1.35rem;
+    right: var(--hud-edge);
+    bottom: clamp(0.75rem, 2.5vh, 1.5rem);
+    max-width: min(26rem, calc(50vw - var(--hud-edge) - 0.5rem));
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.4rem;
+    text-align: right;
   }
   .club {
-    font-size: 0.85rem;
-    letter-spacing: 0.04em;
+    font-size: 0.78rem;
+    letter-spacing: 0.03em;
+    background: rgb(27 31 30 / 0.62);
+    padding: 0.2rem 0.55rem;
+    border-radius: 2px;
+  }
+  .club:empty {
+    display: none;
   }
   .row {
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
+    justify-content: flex-end;
     gap: 0.4rem;
     align-items: center;
   }
   .pill {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 0.4rem;
     min-height: 44px;
     min-width: 44px;
-    padding: 0 1rem;
+    padding: 0 0.95rem;
     border-radius: 999px;
     border: 1px solid #1b1f1e;
     background: var(--yeti-white);
     color: var(--ink);
     font: inherit;
-    font-size: 0.9rem;
+    font-size: 0.86rem;
     text-decoration: none;
+    white-space: nowrap;
     cursor: pointer;
   }
   .pill:hover:not(:disabled) {
@@ -299,8 +379,12 @@ const data: GameData = {
     padding: 0 1.4rem;
   }
   .aim {
-    min-width: 6.5rem;
-    text-shadow: 0 1px 3px rgb(0 0 0 / 0.85);
+    min-width: 5.5rem;
+    text-align: center;
+    font-size: 0.82rem;
+    background: rgb(27 31 30 / 0.62);
+    padding: 0.2rem 0.5rem;
+    border-radius: 2px;
   }
   kbd {
     font: inherit;
@@ -311,8 +395,65 @@ const data: GameData = {
     padding: 0 0.25rem;
   }
 
+  /* The More popover: opens up and to the left of its button. */
+  .more {
+    position: relative;
+  }
+  .more-btn[aria-expanded='true'] {
+    background: var(--ink);
+  }
+  .menu {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 0.4rem);
+    min-width: 12.5rem;
+    margin: 0;
+    padding: 0.3rem 0;
+    list-style: none;
+    z-index: 1;
+    background: var(--card);
+    color: var(--ink);
+    border: 1px solid rgb(185 174 146 / 0.9);
+    border-radius: 3px;
+    box-shadow: 0 10px 24px -14px rgb(0 0 0 / 0.5);
+    text-align: left;
+  }
+  .menu button,
+  .menu a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 0.9rem;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 0.86rem;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .menu button:hover,
+  .menu a:hover,
+  .menu button:focus-visible,
+  .menu a:focus-visible {
+    background: rgb(27 31 30 / 0.08);
+  }
+  .menu button[aria-pressed='true']::after {
+    content: 'on';
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+  }
+  .menu button[aria-pressed='true'] kbd {
+    display: none;
+  }
+
   /* Show only what fits the moment. */
-  .hud:not([data-phase='address']) .aim-row :not(.hit) {
+  .hud:not([data-phase='address']) .aim-row {
     display: none;
   }
   .hud:not([data-phase='choose']):not([data-phase='address']) .tee-row {
@@ -321,44 +462,41 @@ const data: GameData = {
   .hud:not([data-phase='address']) .back-bag {
     display: none;
   }
-  .hud[data-phase='choose'] .aim-row {
+  .hud[data-phase='choose'] .hit {
     display: none;
   }
-  .hud[data-phase='flight'] .aim-row {
+  .hud[data-phase='flight'] .hit {
     visibility: hidden;
+  }
+  /* The scorecard note already asks for a club; the line here is for the chosen one. */
+  .hud[data-phase='choose'] .club {
+    display: none;
+  }
+  .hud[data-view='play'] .to-play {
+    display: none;
   }
 
   @media (max-width: 720px) {
-    .card-box {
-      top: 3.25rem;
-      left: 0.75rem;
-      min-width: 0;
-      padding: 0.45rem 0.7rem;
-    }
-    .caption {
-      top: auto;
-      bottom: 13rem;
-      right: 0.75rem;
-    }
-    .msg {
-      font-size: 1.1rem;
+    .hud {
+      --hud-top: 3.1rem;
+      --hud-edge: 0.75rem;
+      --map-w: 5.25rem;
     }
     kbd {
       display: none;
     }
-    .util-row .pill {
-      padding: 0 0.7rem;
+    .pill {
+      font-size: 0.84rem;
+      padding: 0 0.8rem;
     }
-    .page-link,
+    .pill.hit {
+      padding: 0 1.1rem;
+    }
     .aim {
-      display: none !important;
+      display: none;
     }
     .controls {
-      bottom: 0.75rem;
-      gap: 0.35rem;
-    }
-    .pill {
-      font-size: 0.85rem;
+      max-width: calc(50vw - var(--hud-edge));
     }
   }
 
@@ -430,15 +568,21 @@ const data: GameData = {
     visibility: hidden;
   }
 
-  /* One shared, animated grain over the footage and the live hole, so both read as one camera. */
+  /*
+   * Film grain over the footage (hero). In Play view it drops to a trace:
+   * heavy grain over the live hole is out.
+   */
   .grain {
     position: fixed;
     inset: -50%;
     z-index: 9;
     pointer-events: none;
-    opacity: 0.1;
+    opacity: 0.025;
     mix-blend-mode: overlay;
     background-size: 256px 256px;
+  }
+  :global(body.cinema-on) .grain {
+    opacity: 0.1;
   }
   @media (prefers-reduced-motion: no-preference) {
     .grain {
@@ -488,6 +632,84 @@ const data: GameData = {
     document.querySelector<HTMLElement>('.grain')!.style.backgroundImage = `url(${c.toDataURL()})`;
   }
 
+  type MapState = import('../ui/MiniMap').MapState;
+  type MiniMapT = import('../ui/MiniMap').MiniMap;
+
+  // The More popover: a disclosure. Esc or a pick closes it and hands focus
+  // back to its button; the game's shortcuts work whether it is open or not.
+  const moreBtn = hud.querySelector<HTMLButtonElement>('[data-more]')!;
+  const menu = hud.querySelector<HTMLElement>('[data-menu]')!;
+  const items = () =>
+    Array.from(menu.querySelectorAll<HTMLElement>('button, a')).filter((el) => el.getClientRects().length > 0);
+  const setMenu = (open: boolean, focus: 'first' | 'button' | null = null) => {
+    menu.hidden = !open;
+    moreBtn.setAttribute('aria-expanded', String(open));
+    if (focus === 'first') items()[0]?.focus();
+    if (focus === 'button') moreBtn.focus();
+  };
+  moreBtn.addEventListener('click', (e) => {
+    const open = !!menu.hidden;
+    // Keyboard activation (detail 0) moves focus in; a pointer click leaves it on the button.
+    setMenu(open, open && e.detail === 0 ? 'first' : null);
+  });
+  menu.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).closest('button, a')) setMenu(false, 'button');
+  });
+  menu.addEventListener('keydown', (e) => {
+    const list = items();
+    const i = list.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = list.length;
+      list[(i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n]?.focus();
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      list[e.key === 'Home' ? 0 : list.length - 1]?.focus();
+    }
+  });
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || menu.hidden) return;
+    // Close the popover first; the next Esc reaches the game (back to the shot).
+    e.stopImmediatePropagation();
+    setMenu(false, menu.contains(document.activeElement) ? 'button' : null);
+  }, true);
+  hud.addEventListener('focusout', (e) => {
+    const to = e.relatedTarget as Node | null;
+    if (!menu.hidden && to && !menu.contains(to) && to !== moreBtn) setMenu(false);
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (!menu.hidden && !(e.target as HTMLElement).closest('.more')) setMenu(false);
+  });
+
+  /** Mirrors the view into the menu's toggles, and keeps the mini-map live. */
+  function wireHud(game: GameT, map: MiniMapT) {
+    const look = menu.querySelector<HTMLElement>('[data-act="look"]')!;
+    const mapBtn = menu.querySelector<HTMLElement>('[data-act="map"]')!;
+    const mapCanvas = hud.querySelector<HTMLCanvasElement>('[data-minimap-canvas]')!;
+    const syncView = () => {
+      look.setAttribute('aria-pressed', String(hud.dataset['view'] === 'look'));
+      mapBtn.setAttribute('aria-pressed', String(hud.dataset['view'] === 'map'));
+    };
+    new MutationObserver(syncView).observe(hud, { attributes: true, attributeFilter: ['data-view'] });
+    syncView();
+
+    const live = game as GameT & { mapState?: () => MapState };
+    let label = '';
+    let labelAt = 0;
+    const tick = (now: number) => {
+      requestAnimationFrame(tick);
+      if (document.hidden || hud.dataset['view'] === 'map' || document.body.classList.contains('cinema-on')) return;
+      const st = live.mapState?.();
+      map.draw(st);
+      if (now - labelAt > 500) {
+        labelAt = now;
+        const next = map.describe(st);
+        if (next !== label) mapCanvas.setAttribute('aria-label', (label = next));
+      }
+    };
+    requestAnimationFrame(tick);
+  }
+
   const cinemaOn = (on: boolean) => document.body.classList.toggle('cinema-on', on);
   skipBtn.addEventListener('click', () => cinema.skip());
   addEventListener('keydown', (e) => {
@@ -524,23 +746,9 @@ const data: GameData = {
         await document.fonts.ready;
         const { Game } = await import('../scene/Game');
         const game: GameT = new Game(canvas, hud, data);
-        if (cinema.has('04-strike')) {
-          // State 04: the strike as footage, the ball drawn from the flight model.
-          game.onDrive = async (shot, settle) => {
-            cinemaOn(true);
-            skipBtn.hidden = false;
-            skipBtn.focus({ preventScroll: true });
-            try {
-              await cinema.strike(shot);
-            } finally {
-              skipBtn.hidden = true;
-              await settle();
-              await cinema.leave();
-              cinemaOn(false);
-              hud.querySelector<HTMLButtonElement>('[data-act="hit"]')?.focus({ preventScroll: true });
-            }
-          };
-        }
+        // The drive plays live (the shot-04 strike footage is retired for Play).
+        const { MiniMap } = await import('../ui/MiniMap');
+        wireHud(game, new MiniMap(hud.querySelector<HTMLCanvasElement>('[data-minimap-canvas]')!));
         await game.warm();
         loading.hidden = true;
         (window as unknown as { game: GameT }).game = game;
