@@ -4,18 +4,22 @@
  * Everything on the hole can be clicked: clubs, signs, coins, the flag.
  */
 import {
-  AdditiveBlending, AgXToneMapping, BufferAttribute, BufferGeometry, Timer, Color, Line, LineBasicMaterial,
+  AdditiveBlending, NoToneMapping, BufferAttribute, BufferGeometry, Timer, Color, Line, LineBasicMaterial,
   LineDashedMaterial, MathUtils, Mesh, MeshStandardMaterial, Object3D, PerspectiveCamera, Raycaster,
   RingGeometry, Scene, SphereGeometry, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, PCFShadowMap,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { YD } from '../data/hole';
+import { YD, pin as PIN } from '../data/hole';
 import { bag } from '../data/bag';
 import { teeShots, pitch, type TeeKey } from '../data/shots';
 import { simulate, type Shot } from './physics/ballFlight';
 import { buildTerrain, heightAt, surfaceAt, type Surface } from './world/Terrain';
 import { buildTrees } from './world/Trees';
-import { buildAtmosphere } from './world/Atmosphere';
+import { airAll, buildAtmosphere, cloneLook, lerpLook, LOOKS } from './world/Atmosphere';
+import { buildGrass } from './world/Grass';
+import { gustAt, windUniforms } from './world/Wind';
+import { Post, type Tier } from './post/Post';
+import { TREE_TIERS } from './world/Trees';
 import { buildBag, type BagClub } from './actors/Bag';
 import { buildFlag, buildTeePeg, buildSign, buildCoin, pinWorld } from './world/Props';
 
@@ -36,7 +40,7 @@ interface Track { t: number[]; p: Vector3[]; flightEnd: number }
 export class Game {
   private renderer: WebGLRenderer;
   private scene = new Scene();
-  private camera = new PerspectiveCamera(fovFor(50), 1, 0.05, 6000);
+  private camera = new PerspectiveCamera(fovFor(50), 1, 0.1, 6000);
   private clock = new Timer();
   private chaseOffset = new Vector3();
   private chasing = false;
@@ -45,6 +49,21 @@ export class Game {
   private pointer = new Vector2();
   private interactive: Object3D[] = [];
   private atmos: ReturnType<typeof buildAtmosphere>;
+  private post: Post;
+  private grass: ReturnType<typeof buildGrass>;
+  private trees: ReturnType<typeof buildTrees>;
+  private tier: Tier;
+  private dpr = 1;
+  private maxDpr = 1.75;
+  private probe = new Float32Array(60);
+  private probeN = -1; // -1 until warm() resolves
+  private adaptT = 0;
+  private adaptN = 0;
+  private lookTarget = cloneLook(LOOKS.bag);
+  private focus = new Vector3();
+  private flagAt = new Vector3();
+  private frameMs = new Float32Array(120);
+  private frameI = 0;
   private bagClubs: BagClub[];
   private flag: ReturnType<typeof buildFlag>;
   private ball: Mesh;
@@ -83,16 +102,26 @@ export class Game {
   private omega = 3.2;
 
   constructor(private canvas: HTMLCanvasElement, private hud: HTMLElement, private data: GameData) {
-    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, matchMedia('(max-width: 720px)').matches ? 1.25 : 1.75));
+    // Start from a guess, then measure 60 warm-up frames and settle the tier.
+    const small = matchMedia('(max-width: 720px), (pointer: coarse)').matches;
+    this.tier = small ? 'low' : 'high';
+    this.maxDpr = small ? 1.5 : 1.75;
+    this.dpr = Math.min(devicePixelRatio, small ? 1.25 : 1.5);
+    // MSAA off: SMAA runs in the post chain. Tone mapping happens once, in post.
+    this.renderer = new WebGLRenderer({ canvas, antialias: false, stencil: false, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(this.dpr);
     this.renderer.outputColorSpace = SRGBColorSpace;
-    this.renderer.toneMapping = AgXToneMapping; // until the post chain lands
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMapping = NoToneMapping;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
+    this.renderer.info.autoReset = false;
 
-    this.atmos = buildAtmosphere(this.scene, this.renderer);
-    this.scene.add(buildTerrain(), buildTrees());
+    this.atmos = buildAtmosphere(this.scene, this.renderer, LOOKS.tee, small ? 1024 : 2048);
+    const terrain = buildTerrain(small ? 192 : 288);
+    this.grass = buildGrass(terrain.field, this.tier);
+    this.trees = buildTrees(this.tier);
+    this.scene.add(terrain.mesh, ...this.grass.meshes, this.trees.group);
+    this.trees.update(new Vector3(0, 0, 0), true);
 
     // Ball on its tee.
     const teeGround = new Vector3(0, heightAt(0, 0), 0);
@@ -148,6 +177,10 @@ export class Game {
     this.landRing = new Mesh(new RingGeometry(2.2, 2.6, 40).rotateX(-Math.PI / 2), new MeshStandardMaterial({ color: '#f6f1e7', emissive: new Color('#f6f1e7'), emissiveIntensity: 0.6, transparent: true, opacity: 0.85, depthWrite: false }));
     this.aimLine.visible = this.landRing.visible = false;
     this.scene.add(this.aimLine, this.landRing);
+    // UI overlays stay out of the air; everything else gets the height fog.
+    for (const m of [this.aimLine.material, this.landRing.material, this.tracer.material]) (m as { userData: Record<string, unknown> }).userData['air'] = true;
+    airAll(this.scene);
+    this.post = new Post(this.renderer, this.scene, this.camera, this.atmos.sunDisc, this.tier);
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enabled = false;
@@ -168,6 +201,55 @@ export class Game {
 
   async warm() {
     await this.renderer.compileAsync(this.scene, this.camera);
+    this.probeN = 0;
+  }
+
+  /** Frame time, draw calls and triangles (all passes: shadows, scene, post), tier and pixel ratio. */
+  stats() {
+    const ms = Array.from(this.frameMs).filter((v) => v > 0).sort((a, b) => a - b);
+    const i = this.renderer.info.render;
+    return { calls: i.calls, triangles: i.triangles, tier: this.tier, dpr: +this.dpr.toFixed(2), frameMedianMs: +(ms[ms.length >> 1] ?? 0).toFixed(2) };
+  }
+
+  private setTier(t: Tier) {
+    if (t === this.tier) return;
+    this.tier = t;
+    this.post.setTier(t);
+    this.grass.setTier(t);
+    this.trees.setNear(TREE_TIERS[t].near);
+    this.atmos.setShadowSize(t === 'low' ? 1024 : 2048);
+  }
+
+  /** Tier from 60 measured warm-up frames, then an adaptive pixel ratio. */
+  private adapt(dtMs: number) {
+    if (this.probeN < 0) return;
+    if (this.probeN < 60) {
+      this.probe[this.probeN++] = dtMs;
+      if (this.probeN === 60) {
+        const med = Float32Array.from(this.probe).sort()[30]!;
+        if (this.tier === 'high' && med > 21) this.setTier(med > 30 ? 'low' : 'medium');
+        else if (this.tier === 'medium' && med > 26) this.setTier('low');
+      }
+      return;
+    }
+    this.adaptT += dtMs; this.adaptN++;
+    if (this.adaptN < 90) return;
+    const avg = this.adaptT / this.adaptN;
+    this.adaptT = 0; this.adaptN = 0;
+    const target = this.tier === 'low' ? 33.3 : 16.7;
+    const next = avg > target * 1.2 ? Math.max(0.75, this.dpr - 0.15) : avg < target * 0.7 ? Math.min(this.maxDpr, devicePixelRatio, this.dpr + 0.1) : this.dpr;
+    if (Math.abs(next - this.dpr) > 0.01) { this.dpr = next; this.renderer.setPixelRatio(next); this.resize(); }
+  }
+
+  /** The light table, driven by where the ball is on the hole. */
+  private updateLookTarget() {
+    const L = this.lookTarget;
+    if (this.phase === 'choose') return lerpLook(L, LOOKS.bag, LOOKS.bag, 0);
+    const d = yd(-this.ball.position.z);
+    const toPin = yd(Math.hypot(this.ball.position.x - PIN.x * YD, this.ball.position.z + PIN.d * YD));
+    if (d < 40) return lerpLook(L, LOOKS.strike, LOOKS.fairway, MathUtils.smoothstep(d, 0, 40) * 0.15);
+    if (toPin > 45) return lerpLook(L, LOOKS.strike, LOOKS.fairway, 0.15 + 0.85 * MathUtils.smoothstep(d, 40, 260));
+    return lerpLook(L, LOOKS.fairway, LOOKS.green, MathUtils.smoothstep(45 - toPin, 0, 32));
   }
 
   // ---------- camera goals ----------
@@ -412,8 +494,6 @@ export class Game {
       this.camera.up.set(0, 1, 0);
     }
     if (this.view === 'map') this.setGoalMap();
-    const fog = this.scene.fog as { density: number } | null;
-    if (fog) fog.density = this.view === 'map' ? 0 : 0.0045;
     if (this.view === 'play') this.restoreGoal();
     this.updateHud();
   }
@@ -575,6 +655,8 @@ export class Game {
   private resize() {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     this.renderer.setSize(w, h, false);
+    this.post?.setSize(w, h);
+    this.grass?.setView(this.camera.fov, h * this.dpr);
     this.camera.aspect = w / Math.max(h, 1);
     this.camera.updateProjectionMatrix();
     if (this.view === 'map') this.setGoalMap();
@@ -584,9 +666,13 @@ export class Game {
   private loop = (now?: number) => {
     requestAnimationFrame(this.loop);
     this.clock.update(now);
-    const dt = Math.min(this.clock.getDelta(), 1 / 20);
+    const raw = this.clock.getDelta();
+    const dt = Math.min(raw, 1 / 20);
     if (!this.running || !this.wantsRender) return;
     const time = this.clock.getElapsed();
+    this.frameMs[this.frameI++ % 120] = raw * 1000;
+    this.adapt(raw * 1000);
+    windUniforms.uTime.value = time;
     this.stepTrack(dt);
 
     // Hovered club lifts 12 cm out of the bag.
@@ -595,24 +681,17 @@ export class Game {
       c.root.position.y += (c.rest.y + lift - c.root.position.y) * Math.min(1, dt * 10);
     }
 
-    const gust = 0.5 + 0.5 * Math.sin(time * 0.7) * Math.sin(time * 0.23 + 1);
-    this.flag.wave(time, gust);
+    // The flag reads the same gust field as the grass and trees.
+    this.flagAt.copy(pinWorld());
+    this.flag.wave(time, gustAt(this.flagAt.x, this.flagAt.z, time));
 
     // Camera.
     if (this.view === 'look') {
       this.controls.update();
     } else {
       if (this.phase === 'flight') this.flightCamera(dt);
-      const w = this.omega;
-      const spring = (x: Vector3, v: Vector3, goal: Vector3) => {
-        const ax = (goal.x - x.x) * w * w - 2 * w * v.x;
-        const ay = (goal.y - x.y) * w * w - 2 * w * v.y;
-        const az = (goal.z - x.z) * w * w - 2 * w * v.z;
-        v.x += ax * dt; v.y += ay * dt; v.z += az * dt;
-        x.addScaledVector(v, dt);
-      };
-      spring(this.camPos, this.camVel, this.goalPos);
-      spring(this.lookPos, this.lookVel, this.goalLook);
+      this.spring(this.camPos, this.camVel, this.goalPos, dt);
+      this.spring(this.lookPos, this.lookVel, this.goalLook, dt);
       // Never let the camera go under the ground.
       this.camPos.y = Math.max(this.camPos.y, heightAt(this.camPos.x, this.camPos.z) + 0.5);
       this.camera.position.copy(this.camPos);
@@ -627,9 +706,26 @@ export class Game {
     const pxPerM = this.renderer.domElement.height / (2 * Math.tan(MathUtils.degToRad(this.camera.fov / 2)) * dist);
     this.ball.scale.setScalar(Math.max(1, 1.25 / (BALL_R * pxPerM)));
 
-    this.atmos.follow(this.view === 'map' ? new Vector3(-20, 0, -150) : this.ball.position);
-    this.renderer.render(this.scene, this.camera);
+    this.camera.updateMatrixWorld();
+    this.grass.setView(this.camera.fov, this.renderer.domElement.height);
+    const map = this.view === 'map';
+    if (map) this.focus.set(-20, 0, -150); else this.focus.copy(this.ball.position);
+    this.atmos.update(this.updateLookTarget(), dt, this.focus, this.camera, time, map);
+    const sat = this.atmos.saturation;
+    this.post.grade(this.atmos.exposure, sat, 0.3 + 0.5 * sat);
+    this.post.setFocus(this.phase === 'choose' ? this.lookPos : this.ball.position, this.camera.position, !map);
+    this.trees.update(this.camera.position);
+    this.renderer.info.reset();
+    this.post.render(dt);
   };
+
+  private spring(x: Vector3, v: Vector3, goal: Vector3, dt: number) {
+    const w = this.omega;
+    v.x += ((goal.x - x.x) * w * w - 2 * w * v.x) * dt;
+    v.y += ((goal.y - x.y) * w * w - 2 * w * v.y) * dt;
+    v.z += ((goal.z - x.z) * w * w - 2 * w * v.z) * dt;
+    x.addScaledVector(v, dt);
+  }
 
   private flightCamera(dt: number) {
     if (!this.track) return;

@@ -4,14 +4,17 @@
  * a broad swale at d = 130, a gentle climb to the green, crossfall right to left.
  * Three.js: position = (x * YD, y, -d * YD).
  */
-import { BufferAttribute, Color, Mesh, MeshStandardMaterial, PlaneGeometry } from 'three';
+import { BufferAttribute, DataTexture, FloatType, Mesh, MeshStandardMaterial, NearestFilter, PlaneGeometry, RedFormat } from 'three';
+import { airPatch } from './Atmosphere';
+import { turfGLSL } from './TurfShader';
+import { WIND_GLSL } from './Wind';
 import { YD } from '../../data/hole';
 import { fbm } from './noise';
 
 export type Surface = 'tee' | 'fairway' | 'cut' | 'rough' | 'green' | 'fringe' | 'sand' | 'path' | 'forest';
 
 // Fairway centreline in yards [x, d] and half-width in yards at each point.
-const CL: ReadonlyArray<readonly [number, number, number]> = [
+export const CL: ReadonlyArray<readonly [number, number, number]> = [
   [-22, 72, 15],
   [-31, 95, 18],
   [-44, 140, 21],
@@ -25,8 +28,8 @@ const CL: ReadonlyArray<readonly [number, number, number]> = [
 // Ellipses in yards: centre, half-axes, rotation (deg).
 interface Ellipse { x: number; d: number; rx: number; rd: number; rot?: number }
 export const GREEN: Ellipse = { x: 15, d: 294, rx: 10.5, rd: 14.5, rot: -15 };
-const TEE: { x0: number; x1: number; d0: number; d1: number } = { x0: -6, x1: 6, d0: -6, d1: 9 };
-const FWD_TEE = { x0: -9, x1: -1, d0: 47, d1: 55 };
+export const TEE: { x0: number; x1: number; d0: number; d1: number } = { x0: -6, x1: 6, d0: -6, d1: 9 };
+export const FWD_TEE = { x0: -9, x1: -1, d0: 47, d1: 55 };
 export const BUNKERS: Ellipse[] = [
   { x: -70, d: 252, rx: 3.5, rd: 8, rot: 10 }, // tall and narrow
   { x: -55, d: 264, rx: 8, rd: 4.5, rot: -10 }, // flat and wide
@@ -35,7 +38,7 @@ export const BUNKERS: Ellipse[] = [
   { x: 20, d: 318, rx: 5, rd: 3, rot: 0 }, // back
   { x: 33, d: 312, rx: 4, rd: 3, rot: 25 }, // back
 ];
-const PATH: ReadonlyArray<readonly [number, number]> = [[22, 190], [8, 212], [-4, 232], [-20, 255], [-14, 270]];
+export const PATH: ReadonlyArray<readonly [number, number]> = [[22, 190], [8, 212], [-4, 232], [-20, 255], [-14, 270]];
 
 function ellipseR(e: Ellipse, x: number, d: number) {
   const r = ((e.rot ?? 0) * Math.PI) / 180;
@@ -154,52 +157,90 @@ export function heightAt(xm: number, zm: number): number {
   return h;
 }
 
-const C = {
-  tee: new Color('#5f8f3a'),
-  fairway: new Color('#5e8c37'),
-  cut: new Color('#527c30'),
-  rough: new Color('#476a2b'),
-  green: new Color('#6c9e40'),
-  fringe: new Color('#5d8f37'),
-  sand: new Color('#cdb38c'),
-  path: new Color('#8c8d87'),
-  forest: new Color('#3a4527'),
-} satisfies Record<Surface, Color>;
+/** Terrain heights as a float texture for the GPU (grass roots). Same grid as the mesh. */
+export interface HeightField { tex: DataTexture; origin: [number, number]; step: number; n: number }
 
-export function buildTerrain() {
-  const SIZE = 420, SEG = 384;
+export const HEIGHT_GLSL = /* glsl */ `
+uniform sampler2D uHeight;
+uniform vec3 uHeightInfo; // origin x, origin z, step
+float groundAt(vec2 xz) {
+  ivec2 n = textureSize(uHeight, 0);
+  vec2 g = (xz - uHeightInfo.xy) / uHeightInfo.z;
+  vec2 i = clamp(floor(g), vec2(0.0), vec2(n) - 2.0);
+  vec2 f = clamp(g - i, 0.0, 1.0);
+  ivec2 c = ivec2(i);
+  float a = texelFetch(uHeight, c, 0).r, b = texelFetch(uHeight, c + ivec2(1, 0), 0).r;
+  float d = texelFetch(uHeight, c + ivec2(0, 1), 0).r, e = texelFetch(uHeight, c + ivec2(1, 1), 0).r;
+  return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
+}
+`;
+
+export function buildTerrain(seg = 384) {
+  const SIZE = 420, SEG = seg;
   const geo = new PlaneGeometry(SIZE, SIZE, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   geo.translate(-25, 0, -150);
   const pos = geo.attributes['position'] as BufferAttribute;
-  const colors = new Float32Array(pos.count * 3);
-  const col = new Color();
+  const n = SEG + 1;
+  const heights = new Float32Array(n * n);
   for (let i = 0; i < pos.count; i++) {
-    const xm = pos.getX(i), zm = pos.getZ(i);
-    pos.setY(i, heightAt(xm, zm));
-    const x = xm / YD, d = -zm / YD;
-    const s = surfaceAt(x, d);
-    col.copy(C[s]);
-    const n = fbm(xm * 0.08 + 7, zm * 0.08 - 3);
-    if (s === 'fairway') {
-      // Mow stripes ~5 m wide that follow the dogleg (arc-length bands).
-      const { arc } = toLine(x, d);
-      const stripe = Math.floor((arc * YD) / 5) % 2 === 0 ? 1.06 : 0.94;
-      col.multiplyScalar(stripe);
-    } else if (s === 'green') {
-      const cx = Math.floor((xm) / 2.5), cz = Math.floor((zm) / 2.5);
-      col.multiplyScalar((cx + cz) % 2 === 0 ? 1.03 : 0.97);
-    } else if (s === 'tee') {
-      col.multiplyScalar(Math.floor(zm / 2) % 2 === 0 ? 1.04 : 0.96);
-    }
-    col.multiplyScalar(1 + n * (s === 'sand' ? 0.04 : 0.1));
-    colors[i * 3] = col.r; colors[i * 3 + 1] = col.g; colors[i * 3 + 2] = col.b;
+    const h = heightAt(pos.getX(i), pos.getZ(i));
+    pos.setY(i, h);
+    heights[i] = h;
   }
-  geo.setAttribute('color', new BufferAttribute(colors, 3));
   geo.computeVertexNormals();
-  const mat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+  const tex = new DataTexture(heights, n, n, RedFormat, FloatType);
+  tex.minFilter = tex.magFilter = NearestFilter;
+  tex.needsUpdate = true;
+  const field: HeightField = { tex, origin: [-25 - SIZE / 2, -150 - SIZE / 2], step: SIZE / SEG, n };
+
+  const mat = new MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
+  airPatch(mat, 'turf', (s) => {
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform float uDew;\n${WIND_GLSL}\n${turfGLSL()}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        Turf tf = turf(vAirWorld);
+        float dCam = distance(cameraPosition, vAirWorld);
+        vec3 alb = tf.albedo;
+        // Detail by pixel footprint, not distance: as fine as the screen can hold, never shimmering.
+        float px = length(fwidth(vAirWorld.xz));
+        float fine = wNoise(vAirWorld.xz * 9.0) * 0.6 + wNoise(vAirWorld.xz * 23.0 + 3.0) * 0.4;
+        alb *= mix(1.0, 0.76 + 0.48 * fine, (1.0 - smoothstep(0.04, 0.25, px)) * (1.0 - 0.5 * tf.green));
+        float micro = wNoise(vAirWorld.xz * 45.0 + 1.7) * 0.55 + wNoise(vAirWorld.xz * 110.0) * 0.45;
+        alb *= mix(1.0, 0.5 + 1.0 * micro, (1.0 - smoothstep(0.006, 0.035, px)) * (1.0 - 0.4 * tf.sand) * (1.0 - 0.5 * tf.green));
+        // Clover and thin patches in the cut and rough.
+        float clover = smoothstep(0.62, 0.8, wNoise(vAirWorld.xz * 0.9 + 9.0)) * (1.0 - tf.mown) * (1.0 - tf.sand);
+        alb = mix(alb, alb * vec3(0.78, 0.92, 0.72), clover * 0.6);
+        alb *= 0.86 + 0.28 * wNoise(vAirWorld.xz * 1.7 + 5.0) * (1.0 - 0.35 * tf.mown);
+        vec2 vh = normalize(cameraPosition.xz - vAirWorld.xz + 1e-4);
+        alb *= 1.0 + 0.06 * tf.stripe * dot(vh, tf.lean);
+        float gu = gustAt(vAirWorld.xz);
+        alb *= 1.0 + 0.09 * gu * (1.0 - tf.sand) * (1.0 - 0.7 * tf.green);
+        diffuseColor.rgb = alb;`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = tf.rough;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          vec2 q = vAirWorld.xz;
+          float k = 1.1, e = 0.3;
+          float h0 = wNoise(q * k), hx = wNoise((q + vec2(e, 0.0)) * k), hz = wNoise((q + vec2(0.0, e)) * k);
+          float r0 = sin(dot(q, vec2(0.8, 0.6)) * 22.0 + wNoise(q * 2.0) * 3.0);
+          vec3 gw = vec3(h0 - hx, 0.0, h0 - hz) * (0.12 + 0.5 * tf.sand) + vec3(0.8, 0.0, 0.6) * r0 * 0.04 * tf.sand;
+          normal = normalize(normal + (viewMatrix * vec4(gw, 0.0)).xyz);
+        }`)
+      .replace('#include <opaque_fragment>', `{
+          vec2 cell = floor(vAirWorld.xz * 30.0);
+          float h = wHash(cell), hb = wHash(cell + 19.3);
+          vec3 Vw = normalize(cameraPosition - vAirWorld);
+          vec3 Hw = normalize(Vw + uSunDir);
+          vec3 Nc = normalize(vec3(h - 0.5, 1.4, hb - 0.5));
+          float sp = pow(max(dot(Nc, Hw), 0.0), 700.0) * step(0.9, fract(h * 13.7));
+          float fadeD = 1.0 - smoothstep(3.0, 24.0, dCam);
+          outgoingLight += uSunCol * sp * 40.0 * uDew * fadeD * (1.0 - tf.sand) * (1.0 - tf.forest) * (1.0 - tf.green * 0.5);
+        }
+        #include <opaque_fragment>`);
+  });
   const mesh = new Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.name = 'terrain';
-  return mesh;
+  return { mesh, field };
 }
