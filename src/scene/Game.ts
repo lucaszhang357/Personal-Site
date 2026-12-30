@@ -1,5 +1,5 @@
 /**
- * Play No. 1. Choose a tee club from the bag (driver or 3i), aim, hit it,
+ * Play No. 1. Choose a tee club (driver or the DHy 18°), aim, hit it,
  * watch it fly with real aerodynamics, then play the 60 and putt out.
  * Everything on the hole can be clicked: clubs, signs, coins, the flag.
  */
@@ -9,18 +9,17 @@ import {
   RingGeometry, Scene, SphereGeometry, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, PCFShadowMap,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { YD, pin as PIN } from '../data/hole';
+import { YD } from '../data/hole';
 import { bag } from '../data/bag';
 import { teeShots, pitch, type TeeKey } from '../data/shots';
 import { simulate, type Shot } from './physics/ballFlight';
 import { buildTerrain, heightAt, surfaceAt, type Surface } from './world/Terrain';
 import { buildTrees } from './world/Trees';
-import { airAll, buildAtmosphere, cloneLook, lerpLook, LOOKS } from './world/Atmosphere';
+import { airAll, buildAtmosphere } from './world/Atmosphere';
 import { buildGrass } from './world/Grass';
 import { gustAt, windUniforms } from './world/Wind';
 import { Post, type Tier } from './post/Post';
 import { TREE_TIERS } from './world/Trees';
-import { buildBag, type BagClub } from './actors/Bag';
 import { buildFlag, buildTeePeg, buildSign, buildCoin, pinWorld } from './world/Props';
 
 export interface GameData {
@@ -40,7 +39,7 @@ interface Track { t: number[]; p: Vector3[]; flightEnd: number }
 export class Game {
   private renderer: WebGLRenderer;
   private scene = new Scene();
-  private camera = new PerspectiveCamera(fovFor(50), 1, 0.1, 6000);
+  private camera = new PerspectiveCamera(40, 1, 0.1, 6000);
   private clock = new Timer();
   private chaseOffset = new Vector3();
   private chasing = false;
@@ -60,12 +59,9 @@ export class Game {
   private adaptT = 0;
   private adaptN = 0;
   private stable = 0;
-  private lookTarget = cloneLook(LOOKS.bag);
-  private focus = new Vector3();
   private flagAt = new Vector3();
   private frameMs = new Float32Array(120);
   private frameI = 0;
-  private bagClubs: BagClub[];
   private flag: ReturnType<typeof buildFlag>;
   private ball: Mesh;
   private tracer: Line;
@@ -84,7 +80,6 @@ export class Game {
   private trackT = 0;
   private trackStart = new Vector3();
   private hovered: Object3D | null = null;
-  private hoverClub: string | null = null;
   private running = true;
   private wantsRender = true;
   /** Set by the page when photoreal footage covers the drive (shot 04). */
@@ -99,7 +94,8 @@ export class Game {
   private lookVel = new Vector3();
   private goalPos = new Vector3();
   private goalLook = new Vector3();
-  private goalFov = fovFor(50);
+  private goalFov = 40;
+  private fitFov = 0;
   private omega = 3.2;
 
   constructor(private canvas: HTMLCanvasElement, private hud: HTMLElement, private data: GameData) {
@@ -117,7 +113,7 @@ export class Game {
     this.renderer.shadowMap.type = PCFShadowMap;
     this.renderer.info.autoReset = false;
 
-    this.atmos = buildAtmosphere(this.scene, this.renderer, LOOKS.tee, small ? 1024 : 2048);
+    this.atmos = buildAtmosphere(this.scene, this.renderer, this.camera, { small });
     const terrain = buildTerrain(small ? 160 : 288);
     this.grass = buildGrass(terrain.field, this.tier, this.renderer);
     this.trees = buildTrees(this.tier);
@@ -132,14 +128,8 @@ export class Game {
     this.ball.position.copy(this.ballPos);
     this.scene.add(this.ball, buildTeePeg(teeGround.clone().add(new Vector3(0, 0.02, 0))));
 
-    // The bag, on its legs beside the ball.
-    const b = buildBag();
-    this.bagClubs = b.clubs;
-    const bagAt = new Vector3(-1.25, 0, 0.7);
-    b.root.position.set(bagAt.x, heightAt(bagAt.x, bagAt.z), bagAt.z);
-    b.root.rotation.y = 0.5;
-    this.scene.add(b.root);
-    b.clubs.forEach((c) => c.root.traverse((o) => this.interactive.push(o)));
+    // The procedural bag is gone from the Play view (realism brief): it returns
+    // only as a real textured model.
 
     this.flag = buildFlag();
     this.scene.add(this.flag.group);
@@ -181,8 +171,8 @@ export class Game {
     // UI overlays stay out of the air; everything else gets the height fog.
     for (const m of [this.aimLine.material, this.landRing.material, this.tracer.material]) (m as { userData: Record<string, unknown> }).userData['air'] = true;
     airAll(this.scene);
-    this.post = new Post(this.renderer, this.scene, this.camera, this.atmos.sunDisc, this.tier);
-    this.liteShadows(this.tier === 'low');
+    this.atmos.setupAll(this.scene);
+    this.post = new Post(this.renderer, this.scene, this.camera, this.tier);
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enabled = false;
@@ -202,6 +192,7 @@ export class Game {
   }
 
   async warm() {
+    await this.atmos.ready;
     await this.renderer.compileAsync(this.scene, this.camera);
     this.probeN = 0;
   }
@@ -221,16 +212,18 @@ export class Game {
     this.trees.setNear(TREE_TIERS[t].near);
     this.trees.lite(t === 'low');
     this.atmos.setShadowSize(t === 'low' ? 1024 : 2048);
-    this.liteShadows(t === 'low');
   }
 
-  /** Low tier draw budget: the clubs stop casting (the bag body still does). */
-  private liteShadows(on: boolean) {
-    for (const c of this.bagClubs) c.root.traverse((o) => {
-      if (!(o as Mesh).isMesh) return;
-      o.userData['cast'] ??= o.castShadow;
-      o.castShadow = on ? false : (o.userData['cast'] as boolean);
-    });
+  /** Ball, aim and landing spot on the hole, world metres (x, z), for the HUD mini-map. */
+  mapState(): { ball: [number, number]; land: [number, number] | null; pin: [number, number]; aimDeg: number } {
+    const p = pinWorld();
+    const l = this.landRing.visible ? this.landRing.position : null;
+    return {
+      ball: [this.ball.position.x, this.ball.position.z],
+      land: l ? [l.x, l.z] : null,
+      pin: [p.x, p.z],
+      aimDeg: (this.tee ? teeShots[this.tee].shot.startDeg : 0) + this.aimDeg,
+    };
   }
 
   /** Tier from 60 measured warm-up frames, then an adaptive pixel ratio. */
@@ -259,41 +252,30 @@ export class Game {
     if (Math.abs(next - this.dpr) > 0.01) { this.dpr = next; this.renderer.setPixelRatio(next); this.resize(); }
   }
 
-  /** The light table, driven by where the ball is on the hole. */
-  private updateLookTarget() {
-    const L = this.lookTarget;
-    if (this.phase === 'choose') return lerpLook(L, LOOKS.bag, LOOKS.bag, 0);
-    const d = yd(-this.ball.position.z);
-    const toPin = yd(Math.hypot(this.ball.position.x - PIN.x * YD, this.ball.position.z + PIN.d * YD));
-    if (d < 40) return lerpLook(L, LOOKS.strike, LOOKS.fairway, MathUtils.smoothstep(d, 0, 40) * 0.15);
-    if (toPin > 45) return lerpLook(L, LOOKS.strike, LOOKS.fairway, 0.15 + 0.85 * MathUtils.smoothstep(d, 40, 260));
-    return lerpLook(L, LOOKS.fairway, LOOKS.green, MathUtils.smoothstep(45 - toPin, 0, 32));
-  }
-
   // ---------- camera goals ----------
-  private setGoalChoose() {
-    const g = this.ballPos;
-    if (this.camera.aspect < 1) {
-      // Portrait: step back so the bag and the ball share the frame.
-      this.goalPos.set(g.x + 0.1, g.y + 2.3, g.z + 8.2);
-      this.goalLook.set(g.x - 0.62, g.y + 0.35, g.z + 0.35);
-    } else {
-      this.goalPos.set(g.x + 1.5, g.y + 1.35, g.z + 3.6);
-      this.goalLook.set(g.x - 0.55, g.y + 0.45, g.z - 0.6);
-    }
-    this.goalFov = fovFor(35);
-  }
+  /** Before a club is chosen the camera already stands at address. */
+  private setGoalChoose() { this.setGoalAddress(); }
+  /** Start line of the shot as it stands (aim included). */
   private aimDir() {
     const base = this.tee ? teeShots[this.tee].shot.startDeg : 0;
-    const a = MathUtils.degToRad(base + this.aimDeg + 4); // look a touch right of the start line
+    const a = MathUtils.degToRad(base + this.aimDeg);
     return new Vector3(Math.sin(a), 0, -Math.cos(a));
   }
+  /**
+   * The tee frame (realism brief, Gate 2): on the aim line 4.75 m behind the
+   * ball, 1.7 m up, pitched down 2.5°, vertical FOV 40°. It yaws with the aim,
+   * so the ball always starts up the centre. Portrait steps back and widens
+   * so the golfer still fits beside the ball.
+   */
   private setGoalAddress() {
     const dir = this.aimDir();
-    const right = new Vector3(-dir.z, 0, dir.x);
-    this.goalPos.copy(this.ballPos).addScaledVector(dir, -4.2).addScaledVector(right, 0.35).add(new Vector3(0, 1.4, 0));
-    this.goalLook.copy(this.ballPos).addScaledVector(dir, 60).add(new Vector3(0, this.camera.aspect < 1 ? -1.5 : 4, 0));
-    this.goalFov = fovFor(35);
+    const portrait = this.camera.aspect < 1;
+    const back = portrait ? 6.2 : 4.75;
+    const ground = heightAt(this.ballPos.x, this.ballPos.z);
+    this.goalPos.copy(this.ballPos).addScaledVector(dir, -back).setY(ground + 1.7);
+    const pitch = MathUtils.degToRad(portrait ? -6 : -2.5);
+    this.goalLook.copy(this.goalPos).addScaledVector(dir, 50 * Math.cos(pitch)).add(new Vector3(0, 50 * Math.sin(pitch), 0));
+    this.goalFov = portrait ? 52 : 40;
   }
   private setGoalRest() {
     const pinP = pinWorld();
@@ -584,7 +566,6 @@ export class Game {
     this.hovered = o;
     const tip = this.hud.querySelector<HTMLElement>('[data-tip]');
     const club = o?.userData['club'] as string | undefined;
-    this.hoverClub = club ?? null;
     this.canvas.style.cursor = o ? 'pointer' : this.view === 'look' ? 'grab' : 'default';
     if (!tip) return;
     let label = '';
@@ -665,7 +646,7 @@ export class Game {
       const surf = surfaceAt(yd(this.ballPos.x), yd(-this.ballPos.z));
       this.say(`${cap(surfLabel(surf))}, ${toPin} ${toPin === 1 ? 'yard' : 'yards'} to the pin.`);
     } else if (this.phase === 'choose') {
-      this.say('Your bag is on the tee. Pick the driver or the 3i.');
+      this.say('On the tee. Pick the driver or the DHy 18°.');
     }
   }
 
@@ -677,6 +658,7 @@ export class Game {
     this.grass?.setView(this.camera.fov, h * this.dpr);
     this.camera.aspect = w / Math.max(h, 1);
     this.camera.updateProjectionMatrix();
+    this.atmos?.refit();
     if (this.view === 'map') this.setGoalMap();
     else if (this.view === 'play' && this.phase !== 'flight') this.restoreGoal();
   }
@@ -692,12 +674,6 @@ export class Game {
     this.adapt(raw * 1000);
     windUniforms.uTime.value = time;
     this.stepTrack(dt);
-
-    // Hovered club lifts 12 cm out of the bag.
-    for (const c of this.bagClubs) {
-      const lift = this.hoverClub === c.club.slug || (this.tee && teeShots[this.tee].slug === c.club.slug && this.phase !== 'choose') ? 0.12 : 0;
-      c.root.position.y += (c.rest.y + lift - c.root.position.y) * Math.min(1, dt * 10);
-    }
 
     // The flag reads the same gust field as the grass and trees.
     this.flagAt.copy(pinWorld());
@@ -717,6 +693,7 @@ export class Game {
       this.camera.lookAt(this.lookPos);
       this.camera.fov += (this.goalFov - this.camera.fov) * Math.min(1, dt * 3);
       this.camera.updateProjectionMatrix();
+      if (Math.abs(this.camera.fov - this.fitFov) > 0.05) { this.fitFov = this.camera.fov; this.atmos.refit(); }
     }
 
     // Ball never draws smaller than 2.5 px across.
@@ -727,12 +704,9 @@ export class Game {
     this.camera.updateMatrixWorld();
     this.grass.setView(this.camera.fov, this.renderer.domElement.height);
     const map = this.view === 'map';
-    this.atmos.sun.castShadow = !(map && this.tier === 'low'); // top-down, the shadows are sub-pixel
-    if (map) this.focus.set(-20, 0, -150); else this.focus.copy(this.ball.position);
-    this.atmos.update(this.updateLookTarget(), dt, this.focus, this.camera, time, map);
-    const sat = this.atmos.saturation;
-    this.post.grade(this.atmos.exposure, sat, 0.3 + 0.5 * sat);
-    this.post.setFocus(this.phase === 'choose' ? this.lookPos : this.ball.position, this.camera.position, !map);
+    this.atmos.setShadows(!(map && this.tier === 'low')); // top-down, the shadows are sub-pixel
+    this.atmos.update(this.camera);
+    this.post.grade(this.atmos.exposure);
     this.trees.update(this.camera.position);
     this.renderer.info.reset();
     this.post.render(dt);

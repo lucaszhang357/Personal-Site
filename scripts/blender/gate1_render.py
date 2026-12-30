@@ -39,7 +39,11 @@ sun_az = 2 * math.pi * (1 - (x + 0.5) / W)
 mp.inputs['Rotation'].default_value[2] = sun_az - math.radians(45) + math.pi  # measured: without +pi the shadow fell toward the camera
 
 if MODEL.endswith(('.gltf', '.glb')): bpy.ops.import_scene.gltf(filepath=MODEL)
-OBJ = int(a[3]) if len(a) > 3 else -1
+OBJ = a[3] if len(a) > 3 else '-1'
+if not OBJ.lstrip('-').isdigit():  # name filter, e.g. "_lod0_" in a combined LOD file
+    for o in [o for o in sc.objects if o.type == 'MESH' and OBJ not in o.name]: bpy.data.objects.remove(o)
+    OBJ = -1
+OBJ = int(OBJ)
 if OBJ >= 0:
     ms = sorted([o for o in sc.objects if o.type == 'MESH'], key=lambda o: o.name)
     for o in ms[:OBJ] + ms[OBJ + 1:]: bpy.data.objects.remove(o)

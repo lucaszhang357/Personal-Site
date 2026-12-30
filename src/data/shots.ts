@@ -14,7 +14,7 @@ export const teeShots = {
   },
   dhy: {
     slug: 'super-dhy',
-    label: '3i',
+    label: 'DHy 18°',
     club: 'Adams Super DHy 18°',
     shot: { mph: 136, launchDeg: 12, rpm: 3800, axisDeg: 5, startDeg: -10 } satisfies Shot,
   },

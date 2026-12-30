@@ -4,14 +4,16 @@ Turn a full-resolution CC0 tree scan (Poly Haven glTF) into game LODs.
   blender -b --factory-startup -P scripts/blender/process_tree.py -- \
       <in.gltf> <out_dir> <name> [lod0_cards=3000] [lod1_cards=500]
 
-LOD0: wood decimated to ~6k tris; leaves replaced by crossed cards, one per
-      spatial cluster of the scan's own leaf islands, textured from an atlas
-      rendered off the real scan (albedo+alpha, tangent-space normal).
-LOD1: wood ~1.2k tris, fewer, larger cards from the same atlas.
-LOD2: octahedral impostor, 8x8 views of the full-res scan: albedo+alpha,
-      view-space normal, depth.
-Card normals are bent out from the crown centre. Output: <name>_lod0.glb,
-<name>_lod1.glb, <name>_atlas_*.png, <name>_impostor_*.png, <name>.json.
+LOD0: wood decimated to ~6k tris (root flare protected); leaves replaced by one
+      square card per k-means clump of the scan's own leaf islands, textured by an
+      atlas cell rendered off the real scan at that same clump scale (albedo+alpha,
+      tangent-space normal).
+LOD1: wood ~2k tris (loose twigs dropped first), larger clumps as crossed card pairs.
+LOD2: octahedral impostor, 8x8 hemi-octahedral views of the full-res scan.
+      SKIP_IMPOSTOR=1 keeps an existing impostor (it depends only on the scan).
+Card normals are bent out from the crown centre. Output: <name>.glb (nodes
+<name>_lod0_*, <name>_lod1_*, shared WebP textures), <name>_atlas_*.png,
+<name>_impostor_*.png, <name>.json.
 """
 import bpy, bmesh, sys, os, json, math
 import numpy as np
@@ -92,16 +94,21 @@ n_isl = island.max() + 1
 isl_c = np.zeros((n_isl, 3)); np.add.at(isl_c, island, co); isl_c /= np.bincount(island)[:, None]
 print(f'[{NAME}] {n_isl} leaf islands')
 
-def kmeans(pts, k, iters=12):
+from mathutils.kdtree import KDTree
+def kmeans(pts, k, iters=10):
+    """Lloyd's k-means; nearest-centroid by KD-tree so thousands of clusters stay cheap."""
     k = min(k, len(pts))
     c = pts[rng.choice(len(pts), k, replace=False)].copy()
+    lab = np.zeros(len(pts), np.int64)
     for _ in range(iters):
-        lab = np.empty(len(pts), np.int64)
-        for s in range(0, len(pts), 2000):
-            d = ((pts[s:s + 2000, None, :] - c[None]) ** 2).sum(-1); lab[s:s + 2000] = d.argmin(1)
-        for j in range(k):
-            m = lab == j
-            if m.any(): c[j] = pts[m].mean(0)
+        kd = KDTree(k)
+        for j, p in enumerate(c): kd.insert(p, j)
+        kd.balance()
+        lab = np.fromiter((kd.find(p)[1] for p in pts), np.int64, len(pts))
+        cnt = np.bincount(lab, minlength=k)
+        for ax in range(3):
+            s = np.bincount(lab, weights=pts[:, ax], minlength=k)
+            c[:, ax] = np.where(cnt > 0, s / np.maximum(cnt, 1), c[:, ax])
     return c, lab
 
 # --- atlas: render 16 representative clusters off the real scan ---
@@ -141,8 +148,18 @@ def unlit_from(mat, what):
     return m
 
 CELL, GRID = 512, 4
-cent16, lab16 = kmeans(isl_c, 60)
-pick = rng.choice(len(cent16), GRID * GRID, replace=False)
+# Atlas cells are rendered at the same clump scale the cards use: cells 0-7 are LOD0-sized
+# clusters (one card each), cells 8-15 LOD1-sized. A cell rendered from a bigger clump than
+# its card covers squeezes a solid mat of leaves onto every card (dark, blotchy, no sky gaps).
+clus = {0: kmeans(isl_c, LOD0_CARDS), 1: kmeans(isl_c, LOD1_CARDS)}
+print(f'[{NAME}] clustered {n_isl} islands into {len(clus[0][0])} / {len(clus[1][0])}')
+def typical(lab, n):
+    """n clusters from the middle of the population distribution (not slivers, not giants)."""
+    cnt = np.bincount(lab); ids = np.where(cnt > 0)[0]
+    lo, hi = np.percentile(cnt[ids], [45, 85]); mid = ids[(cnt[ids] >= lo) & (cnt[ids] <= hi)]
+    if len(mid) < n: mid = ids
+    return rng.choice(mid, n, replace=len(mid) < n)
+cell_src = [(0, j) for j in typical(clus[0][1], 8)] + [(1, j) for j in typical(clus[1][1], 8)]
 cam_d = bpy.data.cameras.new('c'); cam_d.type = 'ORTHO'
 cam = bpy.data.objects.new('c', cam_d); scene.collection.objects.link(cam); scene.camera = cam
 scene.render.resolution_x = scene.render.resolution_y = CELL
@@ -160,19 +177,26 @@ def isolate(isl_ids, src_obj=None, src_pi=None):
     bm.to_mesh(o.data); bm.free(); o.hide_render = False
     return o, src_pi[keep]
 # Cut the full leaf mesh once down to the islands the atlas uses, then isolate per cell from that.
-_all = np.where(np.isin(lab16, pick))[0]
-sub, sub_pi = isolate(_all); sub.hide_render = True
+def frame(pts):
+    """Clump plane: centre, SVD axes, square half-size (max extent, so the cell holds the
+    whole clump; cards use the same half-size so a card maps its cell 1:1)."""
+    c = pts.mean(0); _, _, vt = np.linalg.svd(pts - c, full_matrices=False)
+    half = max(np.abs((pts - c) @ vt[0]).max(), np.abs((pts - c) @ vt[1]).max()) * 1.02
+    return c, vt, half
+_all = np.concatenate([np.where(clus[l][1] == j)[0] for l, j in cell_src])
+sub, sub_pi = isolate(np.unique(_all)); sub.hide_render = True
 cells = {'albedo': [], 'normal': []}
-for ci, j in enumerate(pick):
-    isl_ids = np.where(lab16 == j)[0]
+for ci, (l, j) in enumerate(cell_src):
+    isl_ids = np.where(clus[l][1] == j)[0]
     pts = co[np.isin(island, isl_ids)]
     tmp, _ = isolate(isl_ids, sub, sub_pi)
-    c = pts.mean(0); u, s, vt = np.linalg.svd(pts - c, full_matrices=False)
+    c, vt, half = frame(pts)
     n = vt[2] if vt[2] @ (c - np.array(crown_c)) > 0 else -vt[2]
-    ext = max(np.abs((pts - c) @ vt[0]).max(), np.abs((pts - c) @ vt[1]).max()) * 2.05
-    cam_d.ortho_scale = ext
+    cam_d.ortho_scale = half * 2
     cam.location = Vector(c) + Vector(n) * 20
-    cam.rotation_euler = (-Vector(n)).to_track_quat('-Z', 'Y').to_euler()
+    # Up = the clump's first axis, so the cell's u/v line up with vt[0]/vt[1] on the card.
+    _q =Matrix((Vector(vt[0]), Vector(vt[1]) if np.cross(vt[0], vt[1]) @ n > 0 else -Vector(vt[1]), Vector(n))).transposed()
+    cam.rotation_euler = _q.to_euler()
     cam_d.clip_start, cam_d.clip_end = 1, 60
     for what in ('albedo', 'normal'):
         tmp.material_slots[0].material = unlit_from(leaf_mat, what)
@@ -227,55 +251,116 @@ def card_material():
     ta = nt.nodes.new('ShaderNodeTexImage'); ta.image = atlas_a
     nt.links.new(ta.outputs['Color'], bsdf.inputs['Base Color']); nt.links.new(ta.outputs['Alpha'], bsdf.inputs['Alpha'])
     bsdf.inputs['Roughness'].default_value = 0.8
+    # Cells are rendered with camera axes = the clump's (vt0, vt1, n), the same frame the card
+    # is built in, so the camera-space normal pass is a valid tangent-space normal map.
+    tn = nt.nodes.new('ShaderNodeTexImage'); tn.image = atlas_n; tn.image.colorspace_settings.name = 'Non-Color'
+    nm = nt.nodes.new('ShaderNodeNormalMap'); nt.links.new(tn.outputs['Color'], nm.inputs['Color']); nt.links.new(nm.outputs['Normal'], bsdf.inputs['Normal'])
     m.blend_method = 'CLIP' if hasattr(m, 'blend_method') else None
     return m
 cmat = card_material()
 
-def build_cards(k, scale):
-    cents, lab = kmeans(isl_c, k)
+def build_cards(lod):
+    """One square card per clump in its own plane, textured by a cell of the same scale.
+    LOD1 clumps are thicker, so they get a second card across the thin axis."""
+    cents, lab = clus[lod]
     bm = bmesh.new(); uvl = bm.loops.layers.uv.new('UVMap')
     normals = []
     vlab = lab[island]; order = np.argsort(vlab, kind='stable'); bounds = np.searchsorted(vlab[order], np.arange(len(cents) + 1))
     for j in range(len(cents)):
         pts = co[order[bounds[j]:bounds[j + 1]]]
         if len(pts) < 3: continue
-        c = pts.mean(0); _, s, vt = np.linalg.svd(pts - c, full_matrices=False)
-        a0 = np.abs((pts - c) @ vt[0]).max() * scale; a1 = np.abs((pts - c) @ vt[1]).max() * scale
-        cell = rng.integers(GRID * GRID); cx, cy = cell % GRID, cell // GRID
-        bent = Vector(c) - crown_c; bent.z *= 0.6; bent = bent.normalized()
-        for ax0, ax1, w1 in ((vt[0], vt[1], a1), (vt[0], vt[2], a1 * 0.7)):  # crossed pair
-            P = [Vector(c + sx * a0 * ax0 + sy * w1 * ax1) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        c, vt, half = frame(pts)
+        n = vt[2] if vt[2] @ (c - np.array(crown_c)) > 0 else -vt[2]
+        v1 = vt[1] if np.cross(vt[0], vt[1]) @ n > 0 else -vt[1]
+        cell = lod * 8 + int(rng.integers(8)); cx, cy = cell % GRID, cell // GRID
+        bent = Vector(c) - crown_c; bent.z *= 0.6; bent = (bent.normalized() + Vector(n) * 0.5).normalized()
+        planes = [(vt[0], v1)] + ([(vt[0], vt[2])] if lod == 1 else [])
+        for ax0, ax1 in planes:
+            P = [Vector(c + sx * half * ax0 + sy * half * ax1) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
             vs = [bm.verts.new(p) for p in P]
             f = bm.faces.new(vs)
+            # assemble() writes Blender pixel rows bottom-up, so cell row cy starts at v = cy/GRID,
+            # the same bottom-up convention as UVs. Inset 1% so mips never sample the neighbour cell.
             for li, (lu, lv) in zip(f.loops, ((0, 0), (1, 0), (1, 1), (0, 1))):
-                li[uvl].uv = ((cx + 0.02 + lu * 0.96) / GRID, 1 - (cy + 0.02 + (1 - lv) * 0.96) / GRID)
+                li[uvl].uv = ((cx + 0.01 + lu * 0.98) / GRID, (cy + 0.01 + lv * 0.98) / GRID)
             normals += [bent] * 4
     m = bpy.data.meshes.new(f'{NAME}_cards'); bm.to_mesh(m); bm.free()
     m.normals_split_custom_set_from_vertices(normals) if hasattr(m, 'normals_split_custom_set_from_vertices') else None
     o = bpy.data.objects.new(f'{NAME}_cards', m); scene.collection.objects.link(o); o.data.materials.append(cmat)
     return o
 
-def decimated_wood(target):
+def decimate_to(o, target):
+    """Collapse-decimate toward target tris; the lowest 1.2 m (root flare) collapses last."""
+    vg = o.vertex_groups.new(name='keep_base')
+    for v in o.data.vertices: vg.add([v.index], 0.15 if v.co.z < 1.2 else 1.0, 'REPLACE')
+    for _ in range(4):
+        t = tris(o)
+        if t <= target * 1.08: break
+        mod = o.modifiers.new('d', 'DECIMATE'); mod.ratio = max(0.002, target / t)
+        mod.vertex_group = 'keep_base'; mod.vertex_group_factor = 1.0; mod.use_collapse_triangulate = True
+        bpy.context.view_layer.objects.active = o; bpy.ops.object.select_all(action='DESELECT'); o.select_set(True)
+        bpy.ops.object.modifier_apply(modifier='d')
+
+def drop_small_parts(o, target):
+    """Scans keep thousands of loose twig pieces that decimation can't merge. Drop the
+    smallest (by bounding size) until the wood is under target."""
+    m = o.data; n = len(m.vertices)
+    if tris(o) <= target * 1.08 or n == 0: return
+    vco = np.empty(n * 3, np.float32); m.vertices.foreach_get('co', vco); vco = vco.reshape(-1, 3)
+    e = np.empty(len(m.edges) * 2, np.int64); m.edges.foreach_get('vertices', e); e = e.reshape(-1, 2)
+    r = np.arange(n)
+    for _ in range(2000):
+        mn = np.minimum(r[e[:, 0]], r[e[:, 1]]); nw = r.copy(); np.minimum.at(nw, e[:, 0], mn); np.minimum.at(nw, e[:, 1], mn); nw = nw[nw]
+        if np.array_equal(nw, r): break
+        r = nw
+    _, part = np.unique(r, return_inverse=True); P = part.max() + 1
+    lo = np.full((P, 3), 1e9); hi = np.full((P, 3), -1e9)
+    np.minimum.at(lo, part, vco); np.maximum.at(hi, part, vco)
+    size = np.linalg.norm(hi - lo, axis=1)
+    m.calc_loop_triangles(); lt = np.empty(len(m.loop_triangles) * 3, np.int64); m.loop_triangles.foreach_get('vertices', lt)
+    ptris = np.bincount(part[lt[::3]], minlength=P)
+    order = np.argsort(size); cum = ptris.sum() - np.cumsum(ptris[order])
+    ndrop = int(np.searchsorted(-cum, -target))  # first index where remaining <= target
+    drop = np.zeros(P, bool); drop[order[:ndrop + 1]] = True; drop[np.argmax(size)] = False  # never the trunk
+    bm = bmesh.new(); bm.from_mesh(m); bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.where(drop[part])[0]], context='VERTS')
+    bm.to_mesh(m); bm.free(); m.update()
+
+def wood_lod(target):
+    """Drop the loose twig pieces first, then decimate what's left. The other order
+    spends the budget on twigs and collapses the trunk into shards (measured: LOD1
+    of island_tree_01/03 and fir_c lost their trunks at 1.2k)."""
     o = wood.copy(); o.data = wood.data.copy(); scene.collection.objects.link(o)
-    r = min(1.0, target / max(tris(wood), 1))
-    mod = o.modifiers.new('d', 'DECIMATE'); mod.ratio = r
-    bpy.context.view_layer.objects.active = o; bpy.ops.object.select_all(action='DESELECT'); o.select_set(True)
-    bpy.ops.object.modifier_apply(modifier='d')
+    drop_small_parts(o, target * 4); decimate_to(o, target); drop_small_parts(o, target)
+    o.vertex_groups.clear()
     return o
 
-def export(objs, path):
-    bpy.ops.object.select_all(action='DESELECT')
-    for o in objs: o.select_set(True)
-    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_image_format='AUTO', export_apply=True)
+def cap_images(mat, px):
+    for nd in (mat.node_tree.nodes if mat and mat.node_tree else []):
+        if nd.type == 'TEX_IMAGE' and nd.image and max(nd.image.size) > px:
+            w, h = nd.image.size; s = px / max(w, h); nd.image.scale(int(w * s), int(h * s))
 
 stats = {'name': NAME, 'source': os.path.basename(SRC), 'height_m': round(H, 2), 'source_tris': tris(wood) + tris(leaves)}
-for lod, (k, wt, sc) in enumerate(((LOD0_CARDS, 6000, 1.0), (LOD1_CARDS, 1200, 1.2))):
-    w = decimated_wood(wt); cd = build_cards(k, sc)
-    export([w, cd], f'{OUT}/{NAME}_lod{lod}.glb')
+for s in wood.material_slots: cap_images(s.material, 2048)  # bark: 2K for LOD0, per the brief
+lod_objs = []
+for lod, wt in ((0, 6000), (1, 2000)):
+    w = wood_lod(wt); cd = build_cards(lod)
+    w.name, cd.name = f'{NAME}_lod{lod}_wood', f'{NAME}_lod{lod}_cards'
     stats[f'lod{lod}_tris'] = tris(w) + tris(cd)
-    stats[f'lod{lod}_bytes'] = os.path.getsize(f'{OUT}/{NAME}_lod{lod}.glb')
+    stats[f'lod{lod}_wood_tris'] = tris(w)
     w.hide_render = cd.hide_render = True
-    stats.setdefault('_objs', []).append((w.name, cd.name))
+    lod_objs += [w, cd]
+# One file per tree: both LODs share the bark and atlas images (WebP; KTX2 is a later pass).
+bpy.ops.object.select_all(action='DESELECT')
+for o in lod_objs: o.select_set(True)
+glb = f'{OUT}/{NAME}.glb'
+bpy.ops.export_scene.gltf(filepath=glb, use_selection=True, export_format='GLB', export_image_format='WEBP', export_apply=True)
+stats['glb_bytes'] = os.path.getsize(glb)
+print(f'[{NAME}] lods exported', json.dumps(stats))
+_prev = f'{OUT}/{NAME}.json'
+if os.environ.get('SKIP_IMPOSTOR') and os.path.exists(f'{OUT}/{NAME}_impostor_albedo.png') and os.path.exists(_prev):
+    stats['impostor'] = json.load(open(_prev))['impostor']
+    json.dump(stats, open(_prev, 'w'), indent=2); print('STATS', json.dumps(stats)); sys.stdout.flush(); os._exit(0)
 
 # --- LOD2: octahedral impostor from the full-res scan (8x8 hemi-octahedral views) ---
 IMP, N = 256, 8

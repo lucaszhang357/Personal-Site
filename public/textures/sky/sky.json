@@ -1,0 +1,22 @@
+{
+  "source": "kloofendal_38d_partly_cloudy_puresky_8k.hdr",
+  "sun_elevation_deg": 37.79,
+  "sun_azimuth_deg": 220.0,
+  "sun_dir": [
+    -0.50795,
+    0.61281,
+    0.60535
+  ],
+  "sun_color_linear": [
+    1.0,
+    0.94,
+    0.8388
+  ],
+  "sun_irradiance": 2.885,
+  "sky_irradiance_horizontal": 1.288,
+  "sky_jpg_linear_scale": 4.34132,
+  "exposure_mid_gray": 1.028055,
+  "sun_pixels_1k": 1297,
+  "sun_glow_radius_deg": 8.0,
+  "sky_clip_fraction_far_from_sun": 0.00402
+}
