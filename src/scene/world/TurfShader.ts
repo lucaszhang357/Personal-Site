@@ -102,7 +102,10 @@ Turf turf(vec3 w) {
   vec3 cLip = ${lin('#6b5b40')};
 
   Turf o;
-  o.wA = vec4(0.0); o.wB = vec4(0.0, 0.0, 1.0, 0.0);
+  // Under the trees: long unmown grass with leaf litter in patches, not bare brown
+  // ground (a golf course's tree line is grassed to the trunks).
+  float litter = 0.22 + smoothstep(0.45, 0.8, m3) * 0.4;
+  o.wA = vec4(0.0, 0.0, 0.0, 1.0 - litter); o.wB = vec4(0.0, 0.0, litter, 0.0);
   float dry = smoothstep(0.5, 0.9, m2) * 0.4 + smoothstep(0.6, 0.95, m3) * 0.15;
   lay(o, vec4(0.0, 0.0, 0.0, 1.0 - dry), vec4(dry, 0.0, 0.0, 0.0), rough);
   lay(o, vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0), cut);
@@ -113,7 +116,7 @@ Turf turf(vec3 w) {
   lay(o, vec4(0.0), vec4(0.0, 0.0, 0.0, 1.0), path);
   lay(o, vec4(0.0), vec4(0.0, 1.0, 0.0, 0.0), sand);
 
-  o.albedo = cForest; o.bladeH = 0.05; o.rough = 0.95; o.forest = 1.0;
+  o.albedo = mix(cRough * 0.82, cForest, litter); o.bladeH = 0.05; o.rough = 0.95; o.forest = 1.0;
   o.albedo = mix(o.albedo, cRough, rough); o.bladeH = mix(o.bladeH, 0.07, rough); o.forest *= 1.0 - rough;
   o.albedo = mix(o.albedo, cCut, cut); o.bladeH = mix(o.bladeH, 0.032, cut);
   o.albedo = mix(o.albedo, cFair, fair); o.bladeH = mix(o.bladeH, 0.012, fair);

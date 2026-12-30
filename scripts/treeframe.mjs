@@ -13,7 +13,7 @@ const notrees = process.argv.includes('--notrees');
 const views = process.argv.includes('--views');
 const label = pos[2] ?? (notrees ? 'notrees' : 'trees');
 const only = (process.argv.find((a) => a.startsWith('--only=')) ?? '').slice(7);
-const url = notrees ? base : `${base}${base.includes('?') ? '&' : '?'}trees=preview`;
+const url = notrees ? `${base}${base.includes('?') ? '&' : '?'}trees=off` : base;
 mkdirSync(out, { recursive: true });
 
 const browser = await puppeteer.launch({

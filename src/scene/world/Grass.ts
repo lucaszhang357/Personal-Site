@@ -174,7 +174,9 @@ export function buildGrass(field: HeightField, tier: keyof typeof GRASS_TIERS, r
           col *= 1.0 + mix(0.12, 0.05, tf.mown) * gu;
           // Subtle root darkening (the ground photo already holds the canopy's shadowing).
           #ifdef GRASS_FAR
-            col *= mix(0.94, 1.04, y);
+            // The terrain under a far tuft gets its photo's normal-map sheen and the blades
+            // don't, so at equal albedo the tufts read as a row of dark specks: lift them.
+            col *= mix(1.08, 1.3, y);
           #else
             col *= mix(0.84, 1.06, pow(y, 0.7));
           #endif

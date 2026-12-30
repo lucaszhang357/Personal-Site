@@ -3,9 +3,8 @@
  * scripts/blender/process_tree.py, compressed by scripts/compress-trees.mjs).
  * No procedural stand-ins for anything organic.
  *
- * GATE: Lucas hasn't approved the trees for placement yet, so they are only
- * built with `?trees=preview` in the URL. Otherwise the group holds the two
- * buildings and nothing else.
+ * Gate 1 approved (all eight scans) on 2026-12-30. `?trees=off` hides them for
+ * before/after comparisons.
  *
  * Per model, three instanced levels, chosen per tree by camera distance:
  *   LOD0 (< near, 40 m)  ~6k-tri wood + one card per leaf clump (10-18k tris)
@@ -66,7 +65,7 @@ export function spots(limit: number): Spot[] {
   return out;
 }
 
-export const TREE_TIERS = { high: { count: 720, near: 40 }, medium: { count: 560, near: 40 }, low: { count: 260, near: 30 } } as const;
+export const TREE_TIERS = { high: { count: 720, near: 40 }, medium: { count: 560, near: 40 }, low: { count: 520, near: 30 } } as const;
 
 /**
  * The scans, with the height each is shown at. The broadleaf scans are small
@@ -327,7 +326,14 @@ vec2 impUv0 = impUV(vImpC01.xy, vImpL01.xy), impUv1 = impUV(vImpC01.zw, vImpL01.
   float A = wa.x + wa.y + wa.z;
   vec3 col = (a0.rgb * wa.x + a1.rgb * wa.y + a2.rgb * wa.z) / max(A, 1e-4);
   // The trunk under the crown stands in the crown's shade.
-  diffuseColor *= vec4(treeHue(col, vTree.y) * vTree.w * uImpShade * mix(0.55, 1.0, smoothstep(0.3, 1.0, vImpQ.z)), A);
+  // The bake is unlit albedo, so the crown has none of its own shade: the gaps
+  // between leaf clumps and the underside. Darker texels are deeper in the crown
+  // (more contrast), the lower crown sits in its own shadow.
+  float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+  float inCrown = smoothstep(0.85, 1.15, vImpQ.z); // 0 on the clear trunk below the crown
+  col *= mix(1.0, pow(clamp(lum / 0.11, 0.0, 2.0), 0.6), inCrown);
+  col *= mix(1.0, mix(0.45, 1.0, smoothstep(0.15, 0.95, vImpQ.y * 0.5 + 0.5)), inCrown);
+  diffuseColor *= vec4(treeHue(col, vTree.y) * vTree.w * uImpShade * mix(1.3, 1.0, inCrown), A);
 }
 `;
 const IMP_NORMAL_F = /* glsl */ `
@@ -396,11 +402,12 @@ function makeModel(name: string, cap: number): Model {
   const uC: U = { uHeight: uW['uHeight']!, uBranch: uW['uBranch']!, uCrown: uW['uCrown']!, uTexSize: { value: 2048 }, uMipScale: { value: 0.25 }, uThick: { value: 0.55 }, uSunI: { value: SKY.sunIrradiance } };
   const uI: U = {
     uImpNormal: { value: pixel(128, 128, 255, false) }, uImpCenter: { value: new Vector3(0, 5, 0) }, uImpRadius: { value: 6 }, uImpGrid: { value: 8 },
-    uImpShade: { value: 0.9 }, uImpRound: { value: 0.55 }, uImpLift: { value: 3 }, uTexSize: { value: 1024 }, uMipScale: { value: 0.25 }, uThick: { value: 0.4 }, uSunI: { value: SKY.sunIrradiance },
+    uImpShade: { value: 0.55 }, uImpRound: { value: 0.35 }, uImpLift: { value: 3 }, uTexSize: { value: 1024 }, uMipScale: { value: 0.25 }, uThick: { value: 0.4 }, uSunI: { value: SKY.sunIrradiance },
   };
   const woodMat = new MeshStandardMaterial({ map: pixel(255, 255, 255, true), normalMap: pixel(128, 128, 255, false), roughness: 0.9, metalness: 0 });
   const cardMat = new MeshStandardMaterial({ map: pixel(255, 255, 255, true), normalMap: pixel(128, 128, 255, false), roughness: 0.75, metalness: 0, side: DoubleSide, alphaTest: 0.5, alphaToCoverage: A2C });
-  const impMat = new MeshStandardMaterial({ map: pixel(255, 255, 255, true), roughness: 0.85, metalness: 0, alphaTest: 0.5, alphaToCoverage: A2C });
+  // envMapIntensity: a crown sees about half the sky its outer normal would.
+  const impMat = new MeshStandardMaterial({ map: pixel(255, 255, 255, true), roughness: 0.85, metalness: 0, alphaTest: 0.5, alphaToCoverage: A2C, envMapIntensity: 0.55 });
   woodMat.name = `${name}_wood`; cardMat.name = `${name}_cards`; impMat.name = `${name}_impostor`;
   airPatch(woodMat, 'tree-wood', (s) => patchLeafOrWood(s, uW, false));
   airPatch(cardMat, 'tree-cards', (s) => patchLeafOrWood(s, uC, true));
@@ -507,9 +514,9 @@ export function buildTrees(tier: keyof typeof TREE_TIERS) {
   const group = new Group();
   group.name = 'trees';
   group.add(buildings());
-  const preview = typeof location !== 'undefined' && new URLSearchParams(location.search).get('trees') === 'preview';
-  if (!preview) {
-    return { group, update(_cam: Vector3, _force = false) { /* gated */ }, lite(_on: boolean) { /* gated */ }, setNear(_r: number) { /* gated */ }, ready: Promise.resolve() };
+  const off = typeof location !== 'undefined' && new URLSearchParams(location.search).get('trees') === 'off';
+  if (off) {
+    return { group, update(_cam: Vector3, _force = false) { /* off */ }, lite(_on: boolean) { /* off */ }, setNear(_r: number) { /* off */ }, ready: Promise.resolve() };
   }
 
   const cap = TREE_TIERS[tier].count;
@@ -519,10 +526,12 @@ export function buildTrees(tier: keyof typeof TREE_TIERS) {
 
   let near: number = TREE_TIERS[tier].near, mid = mobile ? 70 : 90;
   let lean = mobile;
-  const H0 = 3, H1 = 6; // half-widths of the crossfade bands (m)
+  // Half-widths of the crossfade bands (m). Narrow: a tree that comes to rest inside
+  // a band shows the dither pattern for as long as the camera holds still.
+  const H0 = 1, H1 = 2;
   // Main-pass triangle budgets for LOD0 and LOD1: in a dense stand the LOD radii shrink
   // (nearest trees keep the detail) rather than the frame blowing through the scene budget.
-  let B0 = mobile ? 40e3 : 130e3, B1 = mobile ? 45e3 : 170e3;
+  let B0 = mobile ? 40e3 : 110e3, B1 = mobile ? 45e3 : 110e3;
   const HB = 128, hist0 = new Float32Array(HB), hist1 = new Float32Array(HB);
   let nearE = near, midE = mid;
   // Per tree: instance matrix (16), crown centre in world space (3), aTree (4).
