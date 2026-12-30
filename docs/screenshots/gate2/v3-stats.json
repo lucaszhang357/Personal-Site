@@ -1,0 +1,14 @@
+{
+  "mobile": {
+    "medianMs": 16.7,
+    "p95Ms": 16.8,
+    "calls": 65,
+    "triangles": 226840,
+    "tier": "low",
+    "dpr": 1.35,
+    "frameMedianMs": 16.7,
+    "errors": [
+      "error: Failed to load resource: the server responded with a status of 504 (Outdated Optimize Dep)"
+    ]
+  }
+}

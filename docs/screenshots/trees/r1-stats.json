@@ -1,0 +1,66 @@
+{
+  "desktop": {
+    "tee": {
+      "medianMs": 16.7,
+      "p95Ms": 33.3,
+      "calls": 157,
+      "triangles": 1302490,
+      "tier": "high",
+      "dpr": 1,
+      "frameMedianMs": 16.7,
+      "treesReadyS": 0.218
+    },
+    "errors": [
+      "error: Failed to load resource: the server responded with a status of 504 (Outdated Optimize Dep)",
+      "error: Failed to load resource: the server responded with a status of 504 (Outdated Optimize Dep)"
+    ],
+    "30m": {
+      "medianMs": 16.7,
+      "p95Ms": 16.7,
+      "calls": 110,
+      "triangles": 1574634,
+      "tier": "high",
+      "dpr": 1,
+      "frameMedianMs": 16.7,
+      "tree": {
+        "x": -32.918399810791016,
+        "y": 1.033716082572937,
+        "z": -29.260799407958984,
+        "sc": 2.1591114516373864,
+        "name": "island_tree_01"
+      }
+    },
+    "80m": {
+      "medianMs": 16.7,
+      "p95Ms": 16.8,
+      "calls": 157,
+      "triangles": 1302488,
+      "tier": "high",
+      "dpr": 1,
+      "frameMedianMs": 16.7,
+      "tree": {
+        "x": -70.40879821777344,
+        "y": -4.082948684692383,
+        "z": -125.27279663085938,
+        "sc": 3.4436111082612664,
+        "name": "island_tree_02"
+      }
+    },
+    "200m": {
+      "medianMs": 16.7,
+      "p95Ms": 33.4,
+      "calls": 172,
+      "triangles": 4523934,
+      "tier": "high",
+      "dpr": 1,
+      "frameMedianMs": 16.7,
+      "tree": {
+        "x": 20.46613883972168,
+        "y": 1.1248791217803955,
+        "z": -219.54544067382812,
+        "sc": 1.251430726190188,
+        "name": "fir_a"
+      }
+    }
+  }
+}

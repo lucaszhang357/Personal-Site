@@ -1,0 +1,18 @@
+{
+  "desktop": {
+    "tee": {
+      "medianMs": 16.7,
+      "p95Ms": 16.8,
+      "calls": 105,
+      "triangles": 595168,
+      "tier": "high",
+      "dpr": 1,
+      "frameMedianMs": 16.7,
+      "treesReadyS": 0.042
+    },
+    "errors": [
+      "error: Failed to load resource: the server responded with a status of 504 (Outdated Optimize Dep)",
+      "error: Failed to load resource: the server responded with a status of 504 (Outdated Optimize Dep)"
+    ]
+  }
+}

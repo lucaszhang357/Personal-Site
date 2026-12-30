@@ -322,16 +322,19 @@ def drop_small_parts(o, target):
     order = np.argsort(size); cum = ptris.sum() - np.cumsum(ptris[order])
     ndrop = int(np.searchsorted(-cum, -target))  # first index where remaining <= target
     drop = np.zeros(P, bool); drop[order[:ndrop + 1]] = True; drop[np.argmax(size)] = False  # never the trunk
+    drop[lo[:, 2] < 0.5] = False  # nor anything that touches the ground (trunk bases, roots)
     bm = bmesh.new(); bm.from_mesh(m); bm.verts.ensure_lookup_table()
     bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.where(drop[part])[0]], context='VERTS')
     bm.to_mesh(m); bm.free(); m.update()
 
-def wood_lod(target):
+def wood_lod(target, base=None):
     """Drop the loose twig pieces first, then decimate what's left. The other order
     spends the budget on twigs and collapses the trunk into shards (measured: LOD1
     of island_tree_01/03 and fir_c lost their trunks at 1.2k)."""
-    o = wood.copy(); o.data = wood.data.copy(); scene.collection.objects.link(o)
-    drop_small_parts(o, target * 4); decimate_to(o, target); drop_small_parts(o, target)
+    src = base or wood
+    o = src.copy(); o.data = src.data.copy(); scene.collection.objects.link(o)
+    if base is None: drop_small_parts(o, target * 4)
+    decimate_to(o, target); drop_small_parts(o, target)
     o.vertex_groups.clear()
     return o
 
@@ -343,8 +346,11 @@ def cap_images(mat, px):
 stats = {'name': NAME, 'source': os.path.basename(SRC), 'height_m': round(H, 2), 'source_tris': tris(wood) + tris(leaves)}
 for s in wood.material_slots: cap_images(s.material, 2048)  # bark: 2K for LOD0, per the brief
 lod_objs = []
+lod0_wood = None
 for lod, wt in ((0, 6000), (1, 2000)):
-    w = wood_lod(wt); cd = build_cards(lod)
+    # LOD1 wood is LOD0's wood decimated again: starting from the raw scan lets twigs win the budget.
+    w = wood_lod(wt, lod0_wood); cd = build_cards(lod)
+    if lod == 0: lod0_wood = w
     w.name, cd.name = f'{NAME}_lod{lod}_wood', f'{NAME}_lod{lod}_cards'
     stats[f'lod{lod}_tris'] = tris(w) + tris(cd)
     stats[f'lod{lod}_wood_tris'] = tris(w)
