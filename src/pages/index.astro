@@ -458,7 +458,8 @@ const data: GameData = {
 </style>
 
 <script>
-  import { Game, canPlay, type GameData } from '../scene/Game';
+  // The 3D hole (three, the post chain) loads after first paint, as its own chunk.
+  import type { Game as GameT, GameData } from '../scene/Game';
   import { Cinema } from '../scene/footage/Cinema';
 
   const canvas = document.querySelector<HTMLCanvasElement>('#hole')!;
@@ -468,7 +469,9 @@ const data: GameData = {
   const cinemaEl = document.querySelector<HTMLElement>('#cinema')!;
   const cinema = new Cinema(cinemaEl);
   const skipBtn = cinemaEl.querySelector<HTMLButtonElement>('[data-skip]')!;
-  const playable = canPlay();
+  const playable = (() => {
+    try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; }
+  })();
 
   // Film grain: one noise tile, jumped around at 24 fps.
   {
@@ -519,7 +522,8 @@ const data: GameData = {
     requestAnimationFrame(() =>
       setTimeout(async () => {
         await document.fonts.ready;
-        const game = new Game(canvas, hud, data);
+        const { Game } = await import('../scene/Game');
+        const game: GameT = new Game(canvas, hud, data);
         if (cinema.has('04-strike')) {
           // State 04: the strike as footage, the ball drawn from the flight model.
           game.onDrive = async (shot, settle) => {
@@ -539,7 +543,7 @@ const data: GameData = {
         }
         await game.warm();
         loading.hidden = true;
-        (window as unknown as { game: Game }).game = game;
+        (window as unknown as { game: GameT }).game = game;
         if (import.meta.env.DEV && new URLSearchParams(location.search).has('calibrate')) {
           await heroDone;
           const { calibrate } = await import('../scene/footage/Calibrate');

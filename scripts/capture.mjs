@@ -55,8 +55,10 @@ for (const s of sizes) {
   await shot('1-bag', 4000);
   await page.evaluate(() => window.game.selectTee('driver'));
   await shot('2-address');
-  if (gust) {
-    for (let i = 0; i < 8; i++) { await page.screenshot({ path: `${out}/gust-${s.name}-${i}.png` }); await wait(450); }
+  if (gust && !s.mobile) {
+    // A gust crossing the hole: 24 frames, 0.2 s apart, encoded to MP4 afterwards.
+    mkdirSync(`${out}/gust-frames`, { recursive: true });
+    for (let i = 0; i < 24; i++) { await page.screenshot({ path: `${out}/gust-frames/${String(i).padStart(2, '0')}.jpg`, type: 'jpeg', quality: 85 }); await wait(200); }
   }
   await page.evaluate(() => window.game.hit());
   await wait(2600);

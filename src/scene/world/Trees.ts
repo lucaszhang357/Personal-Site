@@ -160,12 +160,12 @@ function conifer(p: Conifer, far: boolean): Parts {
   const r = rng(p.seed);
   const wood = new Builder(), leaf = new Builder();
   tube(wood, [new Vector3(0, 0, 0), new Vector3(0.05, p.H * 0.5, 0.03), new Vector3(0, p.H, 0)], 0.34 * (p.H / 21), 0.03, far ? 4 : 6, p.H, p.R);
-  const gap = far ? 1.05 : 0.5;
+  const gap = far ? 0.72 : 0.5;
   let w = 0;
   for (let h = p.base; h < p.H - 0.4; h += gap * (0.85 + r() * 0.3), w++) {
     const t = (h - p.base) / (p.H - p.base);
     const R = p.R * Math.pow(1 - t, 0.85) + 0.35;
-    const count = far ? 5 : 6 + Math.floor(r() * 2);
+    const count = far ? 4 : 6 + Math.floor(r() * 2);
     for (let k = 0; k < count; k++) {
       const a = (k / count) * Math.PI * 2 + w * 0.9 + r() * 0.4;
       const out = new Vector3(Math.cos(a), 0, Math.sin(a));
@@ -284,6 +284,7 @@ function treeMaterial(leafy: boolean, map: CanvasTexture | null, thickness: numb
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\nattribute vec3 aSway;\n${WIND_GLSL}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${SWAY_VERT}`);
+    s.fragmentShader = s.fragmentShader.replace('#include <aomap_fragment>', 'reflectedLight.indirectSpecular *= 0.3; reflectedLight.directSpecular *= 0.5;\n#include <aomap_fragment>');
     if (leafy) {
       // Keep alpha coverage through the mip chain, so distant crowns stay full.
       s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
@@ -332,7 +333,7 @@ function spots(limit: number): Spot[] {
   return out;
 }
 
-export const TREE_TIERS = { high: { count: 720, near: 80 }, medium: { count: 560, near: 60 }, low: { count: 300, near: 36 } } as const;
+export const TREE_TIERS = { high: { count: 720, near: 80 }, medium: { count: 560, near: 60 }, low: { count: 260, near: 34 } } as const;
 
 export function buildTrees(tier: keyof typeof TREE_TIERS) {
   const group = new Group();
@@ -409,7 +410,10 @@ export function buildTrees(tier: keyof typeof TREE_TIERS) {
   };
 
   group.add(deadTree(), buildings(), ridges());
-  return { group, update, setNear(r: number) { nearR = r; last.set(1e9, 0, 0); } };
+  /** Low tier: far trunks are hidden behind their crowns anyway; skip those draws. */
+  const lite = (on: boolean) => { for (const s of sets) s.far[0].visible = !on; };
+  lite(tier === 'low');
+  return { group, update, lite, setNear(r: number) { nearR = r; last.set(1e9, 0, 0); } };
 }
 
 /** The one bare dead tree near the green, against the sky. */
@@ -489,7 +493,7 @@ function ridges() {
       const a = a0 + (a1 - a0) * (i / M);
       const x = cx + Math.sin(a) * row.R, z = cz - Math.cos(a) * row.R;
       const t = i / M * 9 + row.seed * 10;
-      const crowns = Math.abs(fbm(t * 28, row.seed)) + 0.5 * Math.abs(fbm(t * 70, row.seed + 5));
+      const crowns = 0.6 + 0.5 * fbm(t * 22, row.seed) + 0.2 * fbm(t * 55, row.seed + 5);
       const top = row.top + fbm(t * 0.6, row.seed * 3) * row.amp + crowns * (8 + row.R * 0.008);
       pos.push(x, -25, z, x, top, z);
       // Crown light and shadow down the face, darker toward the silhouette.

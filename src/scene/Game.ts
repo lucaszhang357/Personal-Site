@@ -59,6 +59,7 @@ export class Game {
   private probeN = -1; // -1 until warm() resolves
   private adaptT = 0;
   private adaptN = 0;
+  private stable = 0;
   private lookTarget = cloneLook(LOOKS.bag);
   private focus = new Vector3();
   private flagAt = new Vector3();
@@ -105,7 +106,7 @@ export class Game {
     // Start from a guess, then measure 60 warm-up frames and settle the tier.
     const small = matchMedia('(max-width: 720px), (pointer: coarse)').matches;
     this.tier = small ? 'low' : 'high';
-    this.maxDpr = small ? 1.5 : 1.75;
+    this.maxDpr = 1.5;
     this.dpr = Math.min(devicePixelRatio, small ? 1.25 : 1.5);
     // MSAA off: SMAA runs in the post chain. Tone mapping happens once, in post.
     this.renderer = new WebGLRenderer({ canvas, antialias: false, stencil: false, powerPreference: 'high-performance' });
@@ -117,8 +118,8 @@ export class Game {
     this.renderer.info.autoReset = false;
 
     this.atmos = buildAtmosphere(this.scene, this.renderer, LOOKS.tee, small ? 1024 : 2048);
-    const terrain = buildTerrain(small ? 192 : 288);
-    this.grass = buildGrass(terrain.field, this.tier);
+    const terrain = buildTerrain(small ? 160 : 288);
+    this.grass = buildGrass(terrain.field, this.tier, this.renderer);
     this.trees = buildTrees(this.tier);
     this.scene.add(terrain.mesh, ...this.grass.meshes, this.trees.group);
     this.trees.update(new Vector3(0, 0, 0), true);
@@ -181,6 +182,7 @@ export class Game {
     for (const m of [this.aimLine.material, this.landRing.material, this.tracer.material]) (m as { userData: Record<string, unknown> }).userData['air'] = true;
     airAll(this.scene);
     this.post = new Post(this.renderer, this.scene, this.camera, this.atmos.sunDisc, this.tier);
+    this.liteShadows(this.tier === 'low');
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enabled = false;
@@ -217,7 +219,18 @@ export class Game {
     this.post.setTier(t);
     this.grass.setTier(t);
     this.trees.setNear(TREE_TIERS[t].near);
+    this.trees.lite(t === 'low');
     this.atmos.setShadowSize(t === 'low' ? 1024 : 2048);
+    this.liteShadows(t === 'low');
+  }
+
+  /** Low tier draw budget: the clubs stop casting (the bag body still does). */
+  private liteShadows(on: boolean) {
+    for (const c of this.bagClubs) c.root.traverse((o) => {
+      if (!(o as Mesh).isMesh) return;
+      o.userData['cast'] ??= o.castShadow;
+      o.castShadow = on ? false : (o.userData['cast'] as boolean);
+    });
   }
 
   /** Tier from 60 measured warm-up frames, then an adaptive pixel ratio. */
@@ -237,7 +250,12 @@ export class Game {
     const avg = this.adaptT / this.adaptN;
     this.adaptT = 0; this.adaptN = 0;
     const target = this.tier === 'low' ? 33.3 : 16.7;
-    const next = avg > target * 1.2 ? Math.max(0.75, this.dpr - 0.15) : avg < target * 0.7 ? Math.min(this.maxDpr, devicePixelRatio, this.dpr + 0.1) : this.dpr;
+    // Under vsync the frame time never drops below the target, so climb back
+    // only after three steady windows; drop quickly when frames run long.
+    this.stable = avg <= target * 1.08 ? this.stable + 1 : 0;
+    let next = this.dpr;
+    if (avg > target * 1.25) next = Math.max(0.75, this.dpr - 0.15);
+    else if (this.stable >= 3) { next = Math.min(this.maxDpr, devicePixelRatio, this.dpr + 0.1); this.stable = 0; }
     if (Math.abs(next - this.dpr) > 0.01) { this.dpr = next; this.renderer.setPixelRatio(next); this.resize(); }
   }
 
@@ -709,6 +727,7 @@ export class Game {
     this.camera.updateMatrixWorld();
     this.grass.setView(this.camera.fov, this.renderer.domElement.height);
     const map = this.view === 'map';
+    this.atmos.sun.castShadow = !(map && this.tier === 'low'); // top-down, the shadows are sub-pixel
     if (map) this.focus.set(-20, 0, -150); else this.focus.copy(this.ball.position);
     this.atmos.update(this.updateLookTarget(), dt, this.focus, this.camera, time, map);
     const sat = this.atmos.saturation;

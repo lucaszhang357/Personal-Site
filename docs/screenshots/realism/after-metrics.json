@@ -1,57 +1,57 @@
 {
   "desktop/1-bag": {
-    "medianMs": 18,
-    "p95Ms": 33.9,
+    "medianMs": 0.9,
+    "p95Ms": 22.8,
     "calls": 171,
-    "triangles": 1037669,
+    "triangles": 1056437,
     "tier": "high",
-    "dpr": 1.5,
-    "frameMedianMs": 18
+    "dpr": 1.2,
+    "frameMedianMs": 0.9
   },
   "desktop/2-address": {
-    "medianMs": 14.4,
-    "p95Ms": 30.1,
+    "medianMs": 11.4,
+    "p95Ms": 27.9,
     "calls": 180,
-    "triangles": 1038757,
+    "triangles": 1057525,
     "tier": "high",
-    "dpr": 1.35,
-    "frameMedianMs": 14.4
+    "dpr": 1.15,
+    "frameMedianMs": 11.4
   },
   "desktop/3-flight": {
-    "medianMs": 0.4,
-    "p95Ms": 12.6,
-    "calls": 101,
-    "triangles": 1064613,
+    "medianMs": 13.5,
+    "p95Ms": 29.7,
+    "calls": 102,
+    "triangles": 1131777,
     "tier": "high",
-    "dpr": 1.55,
-    "frameMedianMs": 0.4
+    "dpr": 1.5,
+    "frameMedianMs": 13.5
   },
   "desktop/4-rest": {
-    "medianMs": 18.1,
-    "p95Ms": 19.8,
+    "medianMs": 19.4,
+    "p95Ms": 35.5,
     "calls": 118,
-    "triangles": 1049929,
+    "triangles": 1068697,
     "tier": "high",
-    "dpr": 1.55,
-    "frameMedianMs": 18.1
+    "dpr": 1.35,
+    "frameMedianMs": 19.4
   },
   "desktop/5-green": {
-    "medianMs": 19.2,
-    "p95Ms": 24.3,
+    "medianMs": 16.7,
+    "p95Ms": 33.5,
     "calls": 114,
-    "triangles": 1250117,
+    "triangles": 1266269,
     "tier": "high",
-    "dpr": 1.55,
-    "frameMedianMs": 19.2
+    "dpr": 1.2,
+    "frameMedianMs": 16.7
   },
   "desktop/6-map": {
-    "medianMs": 16.4,
-    "p95Ms": 21.4,
+    "medianMs": 4.6,
+    "p95Ms": 25.1,
     "calls": 160,
-    "triangles": 1052729,
+    "triangles": 1062901,
     "tier": "high",
-    "dpr": 1.25,
-    "frameMedianMs": 16.4
+    "dpr": 1,
+    "frameMedianMs": 4.6
   },
   "desktop/result": {
     "phase": "holed",
@@ -59,58 +59,58 @@
     "errors": []
   },
   "mobile/1-bag": {
-    "medianMs": 2.8,
-    "p95Ms": 4,
-    "calls": 123,
-    "triangles": 278404,
+    "medianMs": 3.6,
+    "p95Ms": 5.3,
+    "calls": 100,
+    "triangles": 212770,
     "tier": "low",
     "dpr": 1.5,
-    "frameMedianMs": 2.8
+    "frameMedianMs": 3.6
   },
   "mobile/2-address": {
-    "medianMs": 2.7,
-    "p95Ms": 3.1,
-    "calls": 88,
-    "triangles": 275356,
+    "medianMs": 3.6,
+    "p95Ms": 4.6,
+    "calls": 65,
+    "triangles": 209722,
     "tier": "low",
     "dpr": 1.5,
-    "frameMedianMs": 2.7
+    "frameMedianMs": 3.6
   },
   "mobile/3-flight": {
     "medianMs": 2.6,
-    "p95Ms": 3.2,
-    "calls": 56,
-    "triangles": 290624,
+    "p95Ms": 3.9,
+    "calls": 50,
+    "triangles": 226316,
     "tier": "low",
     "dpr": 1.5,
     "frameMedianMs": 2.6
   },
   "mobile/4-rest": {
-    "medianMs": 2.7,
-    "p95Ms": 4,
-    "calls": 66,
-    "triangles": 257524,
+    "medianMs": 3.1,
+    "p95Ms": 4.5,
+    "calls": 56,
+    "triangles": 189372,
     "tier": "low",
     "dpr": 1.5,
-    "frameMedianMs": 2.7
+    "frameMedianMs": 3.1
   },
   "mobile/5-green": {
-    "medianMs": 3,
-    "p95Ms": 3.8,
-    "calls": 55,
-    "triangles": 252078,
+    "medianMs": 3.4,
+    "p95Ms": 4.5,
+    "calls": 49,
+    "triangles": 188126,
     "tier": "low",
     "dpr": 1.5,
-    "frameMedianMs": 3
+    "frameMedianMs": 3.4
   },
   "mobile/6-map": {
-    "medianMs": 3.9,
-    "p95Ms": 6.3,
-    "calls": 112,
-    "triangles": 282968,
+    "medianMs": 3.8,
+    "p95Ms": 5.3,
+    "calls": 98,
+    "triangles": 202816,
     "tier": "low",
     "dpr": 1.5,
-    "frameMedianMs": 3.9
+    "frameMedianMs": 3.8
   },
   "mobile/result": {
     "phase": "holed",

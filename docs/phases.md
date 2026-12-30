@@ -6,8 +6,8 @@
 | 1 | Skeleton | Built (PR #1). Direction changed 2026-12-29: the site is now a playable hole, and this content lives on at /guide |
 | 2 | Graybox, playable | In review (PR #2) |
 | 2b | Hybrid footage layer | Built, waiting on Lucas's clips (shots 01 and 04 first) |
-| 3 | Light and air | Not started |
-| 4 | Grass, trees, sand, flag | Not started |
+| 3 | Light and air | Built (realism pass, PR #2) |
+| 4 | Grass, trees, sand, flag | Built (realism pass, PR #2); flag cloth unchanged |
 | 5 | Golfer and shot | Not started |
 | 6 | Yeti | Not started |
 | 7 | Bag and clubs | Not started |
@@ -52,3 +52,19 @@ Lucas asked for hyper-realistic graphics and chose a hybrid: his pre-rendered ph
 - Reduced motion and data saver get stills only. The strike becomes the still with the whole flight drawn on it.
 
 **Checks run:** unit tests for the projection (7 points within 0.5 percent), the cover-crop math, the calibration fit and the track. A synthetic test card, not footage and not committed, was run through the pipeline. In Chrome at 1440×900 and 390×844 the drawn ball starts on the card's ball mark and the flight meets the card's horizon. The detected contact frame was 2.600 s against a true 2.6 s. Reduced motion, Skip, calibration save, and the no-footage path (unchanged game) all work with no console errors.
+
+## Realism pass: light, air, post, grass, trees, sand (2026-12-29)
+
+The live hole now aims at a photographed film still. Everything is procedural; no asset files were added.
+
+- **Light table, driven by the ball.** Bag 7°/+30°/3600 K, address 9°/+32°/3900 K (fog 0.010, saturation 0.40), fairway 16°/+40°/4600 K (0.006, 0.70), green 24°/+55°/5200 K (0.003, 0.92). The page opens on the tee state (5°, fog 0.018, saturation 0.10) and lifts to the bag state. The look eases toward the state for the ball's position on the hole. `src/scene/world/Atmosphere.ts`.
+- **Sky and IBL.** three's Preetham `Sky` with soft clouds, re-baked through PMREM into `scene.environment` when the sun moves more than 1° (at most 4 times a second). The sky fill sits well under the sun, so contre-jour shadow sides stay dense but never black.
+- **Air.** Exponential height fog patched into every lit material through `onBeforeCompile` (no `THREE.Fog`): `1 - exp(-density*dist*(1-exp(-k*rayY))/(k*rayY))`, k = 0.12, guarded near rayY = 0, plus a thin distance haze (visibility about 5 km) so the three ridgelines recede even from the high flight camera. Inscatter runs from the ambient colour to the sun colour through Henyey-Greenstein, g = 0.76. The sky dome gets the same integral. There are 16 mist cards in the swale at d ≈ 130 yd, and they thin as the day warms.
+- **Post** (`src/scene/post/Post.ts`): N8AO (cool-tinted) → god rays (high tier) → DOF on the ball → bloom (threshold 1.0, intensity 0.25, mipmap blur) → exposure + AgX, once (renderer is `NoToneMapping`, HalfFloat buffer) → grade (saturation per state, cool shadows, warm highlights) → SMAA → vignette 0.25. The shared DOM grain is unchanged.
+- **Turf** (`TurfShader.ts`): the layout table in GLSL as analytic soft masks, so surface edges are smooth at any distance and bunkers (#CDB38C, flat floors, soft dark lip) have no jagged vertex edges. Stripes about 5 m wide follow the dogleg and read through the blades' lean (±6%). There's a checkerboard on the green, bands on the tee, detail by pixel footprint, clover patches, and dew glints that fade out by the fairway.
+- **Grass** (`Grass.ts`): instanced blades in camera-centred wrapping tiles. A near LOD of 3-triangle blades and a far LOD of rough tufts are joined by a per-blade dithered crossfade. Heights are 10/12/32/65–90 mm by surface, and the green is shader-only. Roots are darkened, each blade gets hash colour, and blades are back-lit by the low sun. The surface is baked once to two textures (MRT), so blades do two lookups.
+- **Wind** (`Wind.ts`): one advected two-octave gust field, 2.5 m/s from the left. It drives grass bend and sheen, tree sway (0.2/0.8/3 Hz) and the flag.
+- **Trees** (`Trees.ts`): six species meshes grown from branch structure with leaf or bough cards. Normals are bent from the crown centre, foliage transmission is `pow(saturate(dot(V, -(L + N*0.35))), 4)*thickness*sunColor`, and alpha coverage is kept through the mips. Near and far LODs swap by camera distance. The dead tree stays near the green.
+- **Tiers.** The tier is chosen after 60 measured warm-up frames (high, medium or low), then the pixel ratio adapts. Low tier: no AO, god rays or DOF, 1024 shadows, far trunks hidden and no club shadows.
+
+**Checks:** `npm run build` is green (0 type errors, 7/7 tests). The drive still lands on the fairway (x −27.8, d 269.2 yd) and rests 45 yd out ("45 yards. The 60."). Played start to finish in Chrome at 1440×900 and 390×844 (driver, the 60, putt; birdie 3) with no console errors. Screenshots, metrics and the gust clip are in `docs/screenshots/realism/` (`npm run dev`, then `node scripts/capture.mjs`).

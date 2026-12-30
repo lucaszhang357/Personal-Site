@@ -5,9 +5,20 @@
 - Libre Franklin, by Impallari Type. SIL Open Font License 1.1. Via @fontsource/libre-franklin.
 
 ## Audio, models, textures
-None yet. Every file added later is listed here with its source and license (licensed or CC0 only).
+No downloaded model, texture or HDRI files. Everything in the live hole is generated in code at load time:
+- Trees (two oaks, maple, tulip poplar, two spruces), the dead tree and the ridgelines: procedural geometry in `src/scene/world/Trees.ts`.
+- Leaf and spruce-bough card textures: drawn on a canvas at load (`leafTexture()` in `Trees.ts`).
+- Turf, sand, mow pattern and dew: shader code (`src/scene/world/TurfShader.ts`, `Terrain.ts`). Grass blades: `Grass.ts`.
+- Sky: three.js `Sky` (Preetham model, MIT, ships with three).
+Every file added later is listed here with its source and license (licensed or CC0 only).
+
+## Rendering libraries
+- three.js r0.187, MIT.
+- postprocessing 6.39.6 by Raoul van Rüschen (pmndrs), Zlib license. Bloom, depth of field, god rays, SMAA, vignette.
+- n8ao 2.1.2 by N8python, CC0-1.0. Ambient occlusion.
 
 ## Build tools
+- puppeteer-core, Apache-2.0. Drives Chrome for `scripts/capture.mjs` (screenshots and frame metrics). Developer machine only.
 - ffmpeg, via the ffmpeg-static npm package (GPL build). Used only on the developer machine by `npm run footage` to encode Lucas's clips. It is not shipped with the site.
 
 ## Footage

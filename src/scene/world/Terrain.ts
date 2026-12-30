@@ -215,7 +215,7 @@ export function buildTerrain(seg = 384) {
         vec2 vh = normalize(cameraPosition.xz - vAirWorld.xz + 1e-4);
         alb *= 1.0 + 0.06 * tf.stripe * dot(vh, tf.lean);
         float gu = gustAt(vAirWorld.xz);
-        alb *= 1.0 + 0.09 * gu * (1.0 - tf.sand) * (1.0 - 0.7 * tf.green);
+        alb *= 1.0 + mix(0.2, 0.08, tf.mown) * gu * (1.0 - tf.sand) * (1.0 - 0.7 * tf.green); // bent blades show their pale undersides
         diffuseColor.rgb = alb;`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = tf.rough;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -227,6 +227,7 @@ export function buildTerrain(seg = 384) {
           vec3 gw = vec3(h0 - hx, 0.0, h0 - hz) * (0.12 + 0.5 * tf.sand) + vec3(0.8, 0.0, 0.6) * r0 * 0.04 * tf.sand;
           normal = normalize(normal + (viewMatrix * vec4(gw, 0.0)).xyz);
         }`)
+      .replace('#include <aomap_fragment>', 'reflectedLight.indirectSpecular *= mix(0.5, 1.0, tf.sand); \n#include <aomap_fragment>')
       .replace('#include <opaque_fragment>', `{
           vec2 cell = floor(vAirWorld.xz * 30.0);
           float h = wHash(cell), hb = wHash(cell + 19.3);

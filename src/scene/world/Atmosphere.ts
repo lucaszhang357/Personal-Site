@@ -73,6 +73,7 @@ export function sunDirection(el: number, az: number, out = new Vector3()) {
 export const air = {
   uAirDensity: { value: 0.01 },
   uAirK: { value: 0.12 },
+  uHaze: { value: 0.00055 },
   uAirBase: { value: 0 },
   uAirAmbient: { value: new Color(0.55, 0.56, 0.56) },
   uSunDir: { value: new Vector3(0, 0.2, -1) },
@@ -85,7 +86,7 @@ export const air = {
 type Uniforms = Record<string, { value: unknown }>;
 
 export const AIR_PARS = /* glsl */ `
-uniform float uAirDensity, uAirK, uAirBase, uSunGlow;
+uniform float uAirDensity, uAirK, uAirBase, uSunGlow, uHaze;
 uniform vec3 uAirAmbient, uSunDir, uSunCol;
 vec3 airInscatter(vec3 rd) {
   float mu = dot(rd, uSunDir);
@@ -98,7 +99,9 @@ float airAmount(vec3 ray) {
   float ky = uAirK * ray.y;
   float fh = abs(ky) < 1e-3 ? 1.0 - 0.5 * ky : (1.0 - exp(-ky)) / ky;
   float dens = uAirDensity * exp(-uAirK * (cameraPosition.y - uAirBase));
-  return clamp(1.0 - exp(-dens * dist * fh), 0.0, 1.0);
+  // Height fog, plus the thin aerial perspective that is everywhere (visibility ~5 km),
+  // so the ridgelines recede even when the camera is above the fog.
+  return clamp(1.0 - exp(-dens * dist * fh - uHaze * dist), 0.0, 1.0);
 }
 vec3 applyAir(vec3 col, vec3 worldPos) {
   vec3 ray = worldPos - cameraPosition;
@@ -231,6 +234,7 @@ export function buildAtmosphere(scene: Scene, renderer: WebGLRenderer, start: Lo
     su['cloudCoverage']!.value = cur.clouds;
 
     air.uAirDensity.value = mapView ? cur.fog * 0.12 : cur.fog;
+    air.uHaze.value = mapView ? 0.00025 : 0.00035 + cur.fog * 0.04;
     air.uAirAmbient.value.setRGB(cur.ambient[0], cur.ambient[1], cur.ambient[2]);
     air.uSunDir.value.copy(dir);
     air.uSunCol.value.copy(col.copy(sunCol));
