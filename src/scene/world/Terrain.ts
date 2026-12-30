@@ -6,7 +6,8 @@
  */
 import { BufferAttribute, DataTexture, FloatType, Mesh, MeshStandardMaterial, NearestFilter, PlaneGeometry, RedFormat } from 'three';
 import { airPatch } from './Atmosphere';
-import { turfGLSL } from './TurfShader';
+import { lin, turfGLSL, turfTexGLSL } from './TurfShader';
+import { loadTurfTextures, turfUniforms } from './turf/textures';
 import { WIND_GLSL } from './Wind';
 import { YD } from '../../data/hole';
 import { fbm } from './noise';
@@ -194,44 +195,47 @@ export function buildTerrain(seg = 384) {
   tex.needsUpdate = true;
   const field: HeightField = { tex, origin: [-25 - SIZE / 2, -150 - SIZE / 2], step: SIZE / SEG, n };
 
-  const mat = new MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
+  const mat = new MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
+  loadTurfTextures();
   airPatch(mat, 'turf', (s) => {
+    Object.assign(s.uniforms, turfUniforms);
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTurfW;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvTurfW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uDew;\n${WIND_GLSL}\n${turfGLSL()}`)
+      .replace('#include <common>', `#include <common>\nuniform float uDew;\nvarying vec3 vTurfW;\n${WIND_GLSL}\n${turfGLSL()}\n${turfTexGLSL()}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        Turf tf = turf(vAirWorld);
-        float dCam = distance(cameraPosition, vAirWorld);
-        vec3 alb = tf.albedo;
-        // Detail by pixel footprint, not distance: as fine as the screen can hold, never shimmering.
-        float px = length(fwidth(vAirWorld.xz));
-        float fine = wNoise(vAirWorld.xz * 9.0) * 0.6 + wNoise(vAirWorld.xz * 23.0 + 3.0) * 0.4;
-        alb *= mix(1.0, 0.76 + 0.48 * fine, (1.0 - smoothstep(0.04, 0.25, px)) * (1.0 - 0.5 * tf.green));
-        float micro = wNoise(vAirWorld.xz * 45.0 + 1.7) * 0.55 + wNoise(vAirWorld.xz * 110.0) * 0.45;
-        alb *= mix(1.0, 0.5 + 1.0 * micro, (1.0 - smoothstep(0.006, 0.035, px)) * (1.0 - 0.4 * tf.sand) * (1.0 - 0.5 * tf.green));
-        // Clover and thin patches in the cut and rough.
-        float clover = smoothstep(0.62, 0.8, wNoise(vAirWorld.xz * 0.9 + 9.0)) * (1.0 - tf.mown) * (1.0 - tf.sand);
-        alb = mix(alb, alb * vec3(0.78, 0.92, 0.72), clover * 0.6);
-        alb *= 0.86 + 0.28 * wNoise(vAirWorld.xz * 1.7 + 5.0) * (1.0 - 0.35 * tf.mown);
-        vec2 vh = normalize(cameraPosition.xz - vAirWorld.xz + 1e-4);
-        alb *= 1.0 + 0.06 * tf.stripe * dot(vh, tf.lean);
-        float gu = gustAt(vAirWorld.xz);
-        alb *= 1.0 + mix(0.2, 0.08, tf.mown) * gu * (1.0 - tf.sand) * (1.0 - 0.7 * tf.green); // bent blades show their pale undersides
+        Turf tf = turf(vTurfW);
+        float dCam = distance(cameraPosition, vTurfW);
+        vec2 txz = vTurfW.xz;
+        vec3 alb; vec2 tNrm; vec3 tOrm;
+        turfSample(txz, tf.wA, tf.wB, dFdx(txz), dFdy(txz), true, alb, tNrm, tOrm);
+        alb *= turfMacro(txz, tf.mown);
+        alb = mix(alb, ${lin('#6b5b40')}, tf.lip * 0.6); // turf brow over the sand: thin, earthy
+        // Mow stripes: blades leaning toward the eye look darker, away lighter (~8% contrast).
+        vec2 vh = normalize(cameraPosition.xz - txz + 1e-4);
+        alb *= 1.0 + 0.08 * tf.stripe * dot(vh, tf.lean);
+        float gu = gustAt(txz);
+        alb *= 1.0 + mix(0.12, 0.05, tf.mown) * gu * (1.0 - tf.sand) * (1.0 - 0.7 * tf.green); // bent blades show their pale undersides
         diffuseColor.rgb = alb;`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = tf.rough;')
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(0.82, clamp(0.75 + 0.15 * tOrm.g, 0.75, 0.9), uTurfLive);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
-          vec2 q = vAirWorld.xz;
-          float k = 1.1, e = 0.3;
-          float h0 = wNoise(q * k), hx = wNoise((q + vec2(e, 0.0)) * k), hz = wNoise((q + vec2(0.0, e)) * k);
-          float r0 = sin(dot(q, vec2(0.8, 0.6)) * 22.0 + wNoise(q * 2.0) * 3.0);
-          vec3 gw = vec3(h0 - hx, 0.0, h0 - hz) * (0.12 + 0.5 * tf.sand) + vec3(0.8, 0.0, 0.6) * r0 * 0.04 * tf.sand;
-          normal = normalize(normal + (viewMatrix * vec4(gw, 0.0)).xyz);
+          // Photo detail normal in world space, fading out by 25 m (it would only alias beyond).
+          float k = (1.0 - smoothstep(8.0, 25.0, dCam)) * uTurfLive * mix(0.9, 1.3, tf.sand);
+          vec3 ng = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+          vec2 t = tNrm * k;
+          vec3 nw = normalize(ng * sqrt(max(1.0 - dot(t, t), 0.05)) + vec3(t.x, 0.0, t.y));
+          normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz);
         }`)
-      .replace('#include <aomap_fragment>', 'reflectedLight.indirectSpecular *= mix(0.5, 1.0, tf.sand); \n#include <aomap_fragment>')
+      .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse *= mix(1.0, tOrm.r, 0.7 * uTurfLive);
+        reflectedLight.indirectSpecular *= mix(0.5, 1.0, tf.sand) * mix(1.0, tOrm.r, uTurfLive);
+        #include <aomap_fragment>`)
       .replace('#include <opaque_fragment>', `{
-          vec2 cell = floor(vAirWorld.xz * 30.0);
+          vec2 cell = floor(vTurfW.xz * 30.0);
           float h = wHash(cell), hb = wHash(cell + 19.3);
-          vec3 Vw = normalize(cameraPosition - vAirWorld);
+          vec3 Vw = normalize(cameraPosition - vTurfW);
           vec3 Hw = normalize(Vw + uSunDir);
           vec3 Nc = normalize(vec3(h - 0.5, 1.4, hb - 0.5));
           float sp = pow(max(dot(Nc, Hw), 0.0), 700.0) * step(0.9, fract(h * 13.7));

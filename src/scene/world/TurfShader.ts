@@ -3,9 +3,17 @@
  * the same layout table the physics uses (Terrain.ts). The terrain fragment
  * shader and the grass blades both call turf(), so the blades grow exactly
  * where the mown surfaces are, and edges are smooth at any distance.
+ *
+ * turf() also returns per-layer weights (wA, wB) into the photographic PBR
+ * sets (turf/textures.ts). turfSample() reads those sets with hex-tiling
+ * (Mikkelsen 2022: three randomly offset and rotated taps per lookup on a
+ * triangle grid, contrast-weighted), retints each photo toward its surface's
+ * hand-picked colour, and adds a ~20 m macro variation. The ground and the
+ * grass blades (at their roots) call the same function, so they agree.
  */
 import { YD } from '../../data/hole';
 import { BUNKERS, CL, FWD_TEE, GREEN, PATH, TEE } from './Terrain';
+import means from './turf/means.json';
 
 const f = (n: number) => (Number.isInteger(n) ? `${n}.0` : `${n}`);
 const rad = (deg = 0) => ((deg * Math.PI) / 180).toFixed(5);
@@ -34,7 +42,12 @@ float band(float v, float a, float b, float s) { return smoothstep(a - s, a + s,
 
 struct Turf {
   vec3 albedo; float bladeH; float rough; float sand; float green; float mown; float stripe; vec2 lean; float forest; float lip;
+  // Photo-set weights. wA: fairway/tee (Grass004), green (Grass005), first cut + fringe (Grass001), rough (leafy_grass).
+  // wB: dry rough (sparse_grass), sand (coast_sand_01), forest floor (forest_leaves_02), cart path (sand set, grey).
+  vec4 wA; vec4 wB;
 };
+// Lay surface t over everything below it (same order as the albedo mixes).
+void lay(inout Turf o, vec4 a, vec4 b, float t) { o.wA = o.wA * (1.0 - t) + a * t; o.wB = o.wB * (1.0 - t) + b * t; }
 
 Turf turf(vec3 w) {
   vec2 p = vec2(w.x, -w.z) / YD;
@@ -63,7 +76,7 @@ Turf turf(vec3 w) {
 
   float d = p.y;
   float teeD = min(rectD(p, vec4(${f(TEE.x0)}, ${f(TEE.x1)}, ${f(TEE.d0)}, ${f(TEE.d1)})), rectD(p, vec4(${f(FWD_TEE.x0)}, ${f(FWD_TEE.x1)}, ${f(FWD_TEE.d0)}, ${f(FWD_TEE.d1)})));
-  float tee = 1.0 - smoothstep(0.0, 0.25, teeD);
+  float tee = 1.0 - smoothstep(0.0, 0.5, teeD);
   float rough = max(1.0 - smoothstep(hw + 28.0, hw + 40.0, dist + j * 8.0), max(1.0 - smoothstep(2.4, 2.9, gR + j * 0.2), band(d, -22.0, 70.0, 6.0) * (1.0 - smoothstep(36.0, 44.0, abs(p.x + 10.0) + j * 6.0))));
   float cut = max(band(d, 55.0, 290.0, 2.0) * (1.0 - smoothstep(hw + 3.3, hw + 3.7, dist + j * 0.35)), 1.0 - smoothstep(1.46, 1.54, gR));
   float fair = band(d, 60.0, 285.0, 2.5) * (1.0 - smoothstep(hw - 0.12, hw + 0.12, dist + j * 0.25));
@@ -89,8 +102,19 @@ Turf turf(vec3 w) {
   vec3 cLip = ${lin('#6b5b40')};
 
   Turf o;
+  o.wA = vec4(0.0); o.wB = vec4(0.0, 0.0, 1.0, 0.0);
+  float dry = smoothstep(0.5, 0.9, m2) * 0.4 + smoothstep(0.6, 0.95, m3) * 0.15;
+  lay(o, vec4(0.0, 0.0, 0.0, 1.0 - dry), vec4(dry, 0.0, 0.0, 0.0), rough);
+  lay(o, vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0), cut);
+  lay(o, vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0), fair);
+  lay(o, vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0), fringe * (1.0 - green));
+  lay(o, vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0), green);
+  lay(o, vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0), tee);
+  lay(o, vec4(0.0), vec4(0.0, 0.0, 0.0, 1.0), path);
+  lay(o, vec4(0.0), vec4(0.0, 1.0, 0.0, 0.0), sand);
+
   o.albedo = cForest; o.bladeH = 0.05; o.rough = 0.95; o.forest = 1.0;
-  o.albedo = mix(o.albedo, cRough, rough); o.bladeH = mix(o.bladeH, 0.0775, rough); o.forest *= 1.0 - rough;
+  o.albedo = mix(o.albedo, cRough, rough); o.bladeH = mix(o.bladeH, 0.07, rough); o.forest *= 1.0 - rough;
   o.albedo = mix(o.albedo, cCut, cut); o.bladeH = mix(o.bladeH, 0.032, cut);
   o.albedo = mix(o.albedo, cFair, fair); o.bladeH = mix(o.bladeH, 0.012, fair);
   o.albedo = mix(o.albedo, cCut, fringe * (1.0 - green)); o.bladeH = mix(o.bladeH, 0.02, fringe);
@@ -116,8 +140,107 @@ Turf turf(vec3 w) {
   o.lean = tw;
   o.stripe = mix(o.stripe, sg, green);
   o.lean = mix(o.lean, normalize(vec2(ca + sa, ca - sa)), green);
-  o.stripe = mix(o.stripe, st, tee); o.lean = mix(o.lean, vec2(0.0, 1.0), tee);
+  o.stripe = mix(o.stripe, st * 0.6, tee); o.lean = mix(o.lean, vec2(0.0, 1.0), tee);
   o.mown = max(max(fair, green), tee);
   return o;
+}
+`;
+
+// ---------- photographic layers ----------
+// Index = slot in the texture arrays (build-textures.mjs order); slot 7 (path) reads the sand set.
+const LAYER_OF = [0, 1, 2, 3, 4, 5, 6, 5];
+/** Metres per texture repeat, from each scan's real-world capture size. */
+const SCALE = [1.4, 1.25, 1.6, 2.4, 2.4, 2.2, 2.8, 2.2];
+/** Target surface colour (the old hand-picked albedos) and how far toward it each photo is pulled. */
+const TINT: Array<[string, number]> = [
+  ['#628f30', 0.6], // fairway + tee
+  ['#629638', 0.55], // green
+  ['#58802c', 0.55], // first cut + fringe
+  ['#506b2a', 0.9], // rough
+  ['#6a6d33', 0.85], // dry rough
+  ['#CDB38C', 0.85], // sand
+  ['#47452e', 0.85], // forest floor
+  ['#86857e', 0.95], // cart path
+];
+const linv = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+/** Per-layer gain = mix(1, tint / photo mean, amount): keeps the photo's detail, moves its mean. */
+function gains() {
+  return TINT.map(([hex, amt], i) => {
+    const t = linv(hex), m = means.means[LAYER_OF[i]!]!;
+    return `vec3(${t.map((c, k) => (1 + (c / m[k]! - 1) * amt).toFixed(4)).join(', ')})`;
+  });
+}
+
+/**
+ * Sampling GLSL for the photo sets. Needs WIND_GLSL (wNoise) before it.
+ * turfSample(xz, wA, wB, dx, dy, full, ...): dx/dy are the world-xz footprint
+ * derivatives (dFdx/dFdy in a fragment shader, a chosen footprint in a vertex
+ * shader). full = false reads colour only (grass blades).
+ */
+export const turfTexGLSL = () => /* glsl */ `
+uniform highp sampler2DArray uTurfCol, uTurfNrm, uTurfOrm;
+uniform float uTurfLive;
+const float TL_SCALE[8] = float[8](${SCALE.map(f).join(', ')});
+const float TL_LAYER[8] = float[8](${LAYER_OF.map(f).join(', ')});
+const vec3 TL_GAIN[8] = vec3[8](${gains().join(', ')});
+
+vec2 thHash(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.xx + q.yz) * q.zy);
+}
+// Triangle grid for hex-tiling: barycentric weights and the three vertex ids.
+void hexGrid(vec2 st, out vec3 w, out vec2 v1, out vec2 v2, out vec2 v3) {
+  st *= 3.4641016;
+  vec2 sk = vec2(st.x, -0.57735027 * st.x + 1.15470054 * st.y);
+  vec2 b = floor(sk);
+  vec3 t = vec3(fract(sk), 0.0); t.z = 1.0 - t.x - t.y;
+  float s = step(0.0, -t.z), s2 = 2.0 * s - 1.0;
+  w = vec3(-t.z * s2, s - t.y * s2, s - t.x * s2);
+  v1 = b + vec2(s, s); v2 = b + vec2(s, 1.0 - s); v3 = b + vec2(1.0 - s, s);
+}
+
+/** One layer, hex-tiled. Returns colour, the world-xz tilt of its normal, and ORM. */
+void hexLayer(float layer, vec2 uv, vec2 dx, vec2 dy, bool full, inout vec3 col, inout vec2 nt, inout vec3 orm) {
+  vec3 w; vec2 v[3];
+  hexGrid(uv * 0.55, w, v[0], v[1], v[2]);
+  w = pow(w, vec3(5.0)); w /= w.x + w.y + w.z;
+  for (int i = 0; i < 3; i++) {
+    if (w[i] < 0.01) continue;
+    vec2 h = thHash(v[i] + layer * 17.0);
+    float a = h.x * 6.2831853, c = cos(a), sn = sin(a);
+    mat2 rot = mat2(c, sn, -sn, c);
+    vec3 p = vec3(rot * uv + h * 7.0, layer);
+    vec2 gx = rot * dx, gy = rot * dy;
+    col += w[i] * textureGrad(uTurfCol, p, gx, gy).rgb;
+    if (full) {
+      vec2 n = textureGrad(uTurfNrm, p, gx, gy).rg * 2.0 - 1.0;
+      // Tangent space (u, image-up = -v) to uv, undo the tap's rotation, uv -> world xz.
+      nt += w[i] * (transpose(rot) * vec2(n.x, -n.y));
+      orm += w[i] * textureGrad(uTurfOrm, p, gx, gy).rgb;
+    }
+  }
+}
+
+/** Large-scale colour variation shared by ground and blades: ~20 m at ~12%, plus dry patches off the mown turf. */
+vec3 turfMacro(vec2 xz, float mown) {
+  float m = wNoise(xz / 20.0) * 0.65 + wNoise(xz / 7.0 + 5.3) * 0.35;
+  vec3 k = vec3(1.0 + 0.12 * (2.0 * m - 1.0));
+  float dryP = smoothstep(0.55, 0.85, wNoise(xz / 31.0 + 2.1)) * (1.0 - 0.7 * mown);
+  return k * mix(vec3(1.0), vec3(1.08, 1.0, 0.8), dryP * 0.35);
+}
+
+void turfSample(vec2 xz, vec4 wA, vec4 wB, vec2 dx, vec2 dy, bool full, out vec3 col, out vec2 nt, out vec3 orm) {
+  col = vec3(0.0); nt = vec2(0.0); orm = vec3(0.0);
+  float wsum = 0.0;
+  for (int l = 0; l < 8; l++) {
+    float wl = l < 4 ? wA[l] : wB[l - 4];
+    if (wl < 0.004) continue;
+    float sc = 1.0 / TL_SCALE[l];
+    vec3 c = vec3(0.0), o = vec3(0.0); vec2 n = vec2(0.0);
+    hexLayer(TL_LAYER[l], xz * sc, dx * sc, dy * sc, full, c, n, o);
+    col += wl * c * TL_GAIN[l]; nt += wl * n; orm += wl * o; wsum += wl;
+  }
+  col /= max(wsum, 1e-3); nt /= max(wsum, 1e-3); orm /= max(wsum, 1e-3);
 }
 `;
