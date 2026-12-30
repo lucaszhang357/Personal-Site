@@ -20,6 +20,7 @@ import { buildGrass } from './world/Grass';
 import { gustAt, windUniforms } from './world/Wind';
 import { Post, type Tier } from './post/Post';
 import { TREE_TIERS } from './world/Trees';
+import { buildGolfer } from './actors/Golfer';
 import { buildFlag, buildTeePeg, buildSign, buildCoin, pinWorld } from './world/Props';
 
 export interface GameData {
@@ -63,6 +64,7 @@ export class Game {
   private frameMs = new Float32Array(120);
   private frameI = 0;
   private flag: ReturnType<typeof buildFlag>;
+  private golfer: ReturnType<typeof buildGolfer>;
   private ball: Mesh;
   private tracer: Line;
   private tracerPos: Float32Array;
@@ -140,6 +142,15 @@ export class Game {
       this.scene.add(flat, up);
     }
 
+    // The golfer at address, left of the ball, facing it.
+    this.golfer = buildGolfer(small ? '/models/golfer/golfer_mobile.glb' : '/models/golfer/golfer.glb');
+    this.scene.add(this.golfer.root);
+    this.golfer.ready.then(() => {
+      this.placeGolfer();
+      airAll(this.golfer.root); airAll(this.golfer.club);
+      this.atmos.setupAll(this.golfer.root); this.atmos.setupAll(this.golfer.club);
+    }).catch((e) => console.error('golfer', e));
+
     // The procedural bag is gone from the Play view (realism brief): it returns
     // only as a real textured model.
 
@@ -205,6 +216,7 @@ export class Game {
 
   async warm() {
     await this.atmos.ready;
+    await this.golfer.ready.catch(() => undefined);
     await this.renderer.compileAsync(this.scene, this.camera);
     this.probeN = 0;
   }
@@ -265,6 +277,10 @@ export class Game {
   }
 
   // ---------- camera goals ----------
+  private placeGolfer() {
+    const g = heightAt(this.ballPos.x, this.ballPos.z);
+    this.golfer.place(this.ballPos, this.aimDir(), g);
+  }
   /** Before a club is chosen the camera already stands at address. */
   private setGoalChoose() { this.setGoalAddress(); }
   /** Start line of the shot as it stands (aim included). */
@@ -288,6 +304,7 @@ export class Game {
     const pitch = MathUtils.degToRad(portrait ? -6 : -2.5);
     this.goalLook.copy(this.goalPos).addScaledVector(dir, 50 * Math.cos(pitch)).add(new Vector3(0, 50 * Math.sin(pitch), 0));
     this.goalFov = portrait ? 52 : 40;
+    if (this.golfer?.fitted !== undefined && this.ballPos.lengthSq() < 1) this.placeGolfer();
   }
   private setGoalRest() {
     const pinP = pinWorld();
@@ -685,6 +702,7 @@ export class Game {
     this.frameMs[this.frameI++ % 120] = raw * 1000;
     this.adapt(raw * 1000);
     windUniforms.uTime.value = time;
+    this.golfer.update(dt);
     this.stepTrack(dt);
 
     // The flag reads the same gust field as the grass and trees.
