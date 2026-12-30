@@ -32,8 +32,9 @@ export const SKY = {
   sunIrradiance: 2.885,
   skyIrradiance: 1.288,
   skyScale: 4.34132,
-  /** Exposure at which an 18% card lying on the turf reads 0.18 scene-linear. */
-  exposure: 1.028,
+  /** sky.json gives 1.028 for an 18% card to read 0.18 scene-linear; measured in the
+   *  frame (?card) that read sRGB 124-132 against a 118 target, so -0.15 stop. */
+  exposure: 0.93,
 };
 const BASE = '/textures/sky/';
 

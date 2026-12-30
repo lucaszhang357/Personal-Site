@@ -6,7 +6,7 @@
 import {
   AdditiveBlending, NoToneMapping, BufferAttribute, BufferGeometry, Timer, Color, Line, LineBasicMaterial,
   LineDashedMaterial, MathUtils, Mesh, MeshStandardMaterial, Object3D, PerspectiveCamera, Raycaster,
-  RingGeometry, Scene, SphereGeometry, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, PCFShadowMap,
+  DoubleSide, PlaneGeometry, RingGeometry, Scene, SphereGeometry, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, PCFShadowMap,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { YD } from '../data/hole';
@@ -127,6 +127,18 @@ export class Game {
     this.ball.castShadow = true;
     this.ball.position.copy(this.ballPos);
     this.scene.add(this.ball, buildTeePeg(teeGround.clone().add(new Vector3(0, 0.02, 0))));
+
+    // Exposure check (dev): ?card puts an 18% gray card flat on the tee and an
+    // upright one facing the camera; both should read near sRGB 118 in sun.
+    if (new URLSearchParams(location.search).has('card')) {
+      const grey = new MeshStandardMaterial({ color: new Color().setRGB(0.18, 0.18, 0.18, 'srgb-linear'), roughness: 1, side: DoubleSide });
+      const flat = new Mesh(new PlaneGeometry(0.6, 0.6).rotateX(-Math.PI / 2), grey);
+      flat.position.set(0.7, heightAt(0.7, -1.2) + 0.01, -1.2);
+      const up = new Mesh(new PlaneGeometry(0.6, 0.6), grey);
+      up.position.set(-0.5, heightAt(-0.5, -1.5) + 0.31, -1.5);
+      flat.receiveShadow = up.receiveShadow = up.castShadow = true;
+      this.scene.add(flat, up);
+    }
 
     // The procedural bag is gone from the Play view (realism brief): it returns
     // only as a real textured model.
