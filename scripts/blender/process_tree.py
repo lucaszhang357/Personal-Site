@@ -40,8 +40,9 @@ if len(meshes) > 1: bpy.ops.object.join()
 src = bpy.context.view_layer.objects.active
 bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 # Root at the origin: trunk base at (0, 0, 0).
-_v = np.array([v.co[:] for v in src.data.vertices]); _base = _v[_v[:, 2] < _v[:, 2].min() + 0.3].mean(0)
-for v in src.data.vertices: v.co.x -= _base[0]; v.co.y -= _base[1]; v.co.z -= _v[:, 2].min()
+_n = len(src.data.vertices); _v = np.empty(_n * 3, np.float32); src.data.vertices.foreach_get('co', _v); _v = _v.reshape(-1, 3)
+_z0 = _v[:, 2].min(); _base = _v[_v[:, 2] < _z0 + 0.3].mean(0)
+_v -= np.array([_base[0], _base[1], _z0], np.float32); src.data.vertices.foreach_set('co', _v.ravel()); src.data.update()
 
 def is_leaf(mat):
     n = (mat.name if mat else '').lower()
@@ -56,6 +57,12 @@ bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.separate(type='SELECTED'); bp
 leaves = [o for o in bpy.context.selected_objects if o != src][0]
 wood = src
 wood.name, leaves.name = f'{NAME}_wood', f'{NAME}_leaves'
+# The split keeps every slot on both halves; drop the unused ones so slot 0 is the real leaf
+# material (otherwise the unlit atlas passes swap an unused slot and render the lit leaf in the dark).
+for o in (leaves, wood):
+    bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
+    bpy.ops.object.material_slot_remove_unused()
+assert len(leaves.material_slots) == 1 and is_leaf(leaves.material_slots[0].material), [s.material.name for s in leaves.material_slots]
 leaf_mat = leaves.material_slots[0].material
 
 def tris(o):
@@ -71,15 +78,15 @@ me = leaves.data
 nv = len(me.vertices)
 co = np.empty(nv * 3, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
 ed = np.empty(len(me.edges) * 2, np.int64); me.edges.foreach_get('vertices', ed); ed = ed.reshape(-1, 2)
-parent = np.arange(nv)
-def find(a):
-    while parent[a] != a:
-        parent[a] = parent[parent[a]]; a = parent[a]
-    return a
-for a, b in ed:
-    ra, rb = find(a), find(b)
-    if ra != rb: parent[ra] = rb
-roots = np.array([find(i) for i in range(nv)])
+# Connected components by vectorised min-label propagation (leaf islands are small,
+# so this converges in a few dozen passes even on 17M-triangle scans).
+roots = np.arange(nv)
+for _ in range(500):
+    m = np.minimum(roots[ed[:, 0]], roots[ed[:, 1]])
+    new = roots.copy(); np.minimum.at(new, ed[:, 0], m); np.minimum.at(new, ed[:, 1], m)
+    new = new[new]  # pointer jump
+    if np.array_equal(new, roots): break
+    roots = new
 _, island = np.unique(roots, return_inverse=True)
 n_isl = island.max() + 1
 isl_c = np.zeros((n_isl, 3)); np.add.at(isl_c, island, co); isl_c /= np.bincount(island)[:, None]
@@ -103,9 +110,10 @@ scene.render.engine = 'CYCLES'
 scene.cycles.samples = 24
 scene.cycles.use_denoising = False
 scene.render.film_transparent = True
-scene.render.image_settings.file_format = 'PNG'
+scene.render.image_settings.file_format = 'OPEN_EXR'
 scene.render.image_settings.color_mode = 'RGBA'
-scene.view_settings.view_transform = 'Standard'
+scene.render.image_settings.color_depth = '16'
+scene.view_settings.view_transform = 'Raw'  # cells are linear EXR; sRGB is encoded once in assemble()
 scene.world = bpy.data.worlds.new('w'); scene.world.color = (0, 0, 0)
 
 def unlit_from(mat, what):
@@ -142,20 +150,23 @@ leaves.hide_render = True; wood.hide_render = True
 poly_v0 = np.empty(len(me.polygons), np.int64); me.polygons.foreach_get('loop_start', poly_v0)
 loop_v = np.empty(len(me.loops), np.int64); me.loops.foreach_get('vertex_index', loop_v)
 poly_island = island[loop_v[poly_v0]]
-def isolate(isl_ids):
-    """A temporary object holding only these leaf islands."""
-    keep = np.isin(poly_island, isl_ids)
-    o = leaves.copy(); o.data = leaves.data.copy(); scene.collection.objects.link(o)
+def isolate(isl_ids, src_obj=None, src_pi=None):
+    """A temporary object holding only these leaf islands. Returns (object, its poly->island)."""
+    src_obj = src_obj or leaves; src_pi = poly_island if src_pi is None else src_pi
+    keep = np.isin(src_pi, isl_ids)
+    o = src_obj.copy(); o.data = src_obj.data.copy(); scene.collection.objects.link(o)
     bm = bmesh.new(); bm.from_mesh(o.data); bm.faces.ensure_lookup_table()
-    bmesh.ops.delete(bm, geom=[f for f, k in zip(bm.faces, keep) if not k], context='FACES')
+    bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.where(~keep)[0]], context='FACES')
     bm.to_mesh(o.data); bm.free(); o.hide_render = False
-    return o
+    return o, src_pi[keep]
+# Cut the full leaf mesh once down to the islands the atlas uses, then isolate per cell from that.
+_all = np.where(np.isin(lab16, pick))[0]
+sub, sub_pi = isolate(_all); sub.hide_render = True
 cells = {'albedo': [], 'normal': []}
 for ci, j in enumerate(pick):
     isl_ids = np.where(lab16 == j)[0]
-    verts_m = np.isin(island, isl_ids)
-    pts = co[verts_m]
-    tmp = isolate(isl_ids)
+    pts = co[np.isin(island, isl_ids)]
+    tmp, _ = isolate(isl_ids, sub, sub_pi)
     c = pts.mean(0); u, s, vt = np.linalg.svd(pts - c, full_matrices=False)
     n = vt[2] if vt[2] @ (c - np.array(crown_c)) > 0 else -vt[2]
     ext = max(np.abs((pts - c) @ vt[0]).max(), np.abs((pts - c) @ vt[1]).max()) * 2.05
@@ -165,23 +176,49 @@ for ci, j in enumerate(pick):
     cam_d.clip_start, cam_d.clip_end = 1, 60
     for what in ('albedo', 'normal'):
         tmp.material_slots[0].material = unlit_from(leaf_mat, what)
-        path = f'{OUT}/_cell_{what}_{ci}.png'; scene.render.filepath = path
+        path = f'{OUT}/_cell_{what}_{ci}.exr'; scene.render.filepath = path
         bpy.ops.render.render(write_still=True); cells[what].append(path)
     bpy.data.objects.remove(tmp)
+bpy.data.objects.remove(sub)
 leaves.material_slots[0].material = leaf_mat
 
-def assemble(paths, out):
+def dilate(rgba, steps=12):
+    """Bleed colour into transparent texels so mips and filtering never pull in black or fringe."""
+    rgb, a = rgba[..., :3].copy(), rgba[..., 3] > 0.5
+    filled = a.copy()
+    for _ in range(steps):
+        acc = np.zeros_like(rgb); cnt = np.zeros(a.shape, np.float32)
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            m = np.roll(filled, (dy, dx), (0, 1)); acc += np.roll(rgb, (dy, dx), (0, 1)) * m[..., None]; cnt += m
+        grow = (~filled) & (cnt > 0)
+        rgb[grow] = acc[grow] / cnt[grow][:, None]; filled |= grow
+    rgba[..., :3] = rgb
+    return rgba
+
+def assemble(paths, out, kind='albedo'):
     big = np.zeros((CELL * GRID, CELL * GRID, 4), np.float32)
     for i, p in enumerate(paths):
-        im = bpy.data.images.load(p); a = np.empty(CELL * CELL * 4, np.float32); im.pixels.foreach_get(a)
+        im = bpy.data.images.load(p); im.colorspace_settings.name = 'Non-Color'  # linear floats as rendered
+        a = np.empty(CELL * CELL * 4, np.float32); im.pixels.foreach_get(a)
         y, x = divmod(i, GRID); big[y * CELL:(y + 1) * CELL, x * CELL:(x + 1) * CELL] = a.reshape(CELL, CELL, 4)
-        bpy.data.images.remove(im); os.remove(p)
-    # Float buffer: cells load as linear floats; Blender encodes once on save.
-    img = bpy.data.images.new(os.path.basename(out), CELL * GRID, CELL * GRID, alpha=True, float_buffer=True)
+        bpy.data.images.remove(im)
+        if not os.environ.get("KEEP_CELLS"): os.remove(p)
+    # Cells are linear, premultiplied EXR. Unpremultiply, encode albedo to sRGB once, then keep
+    # the solid leaf texels' colour and bleed it outward (no edge fringe, no black in the mips).
+    a = big[..., 3:4]; big[..., :3] = np.where(a > 1e-4, big[..., :3] / np.maximum(a, 1e-4), 0)
+    if kind == 'albedo':
+        c = np.clip(big[..., :3], 0, 1); big[..., :3] = np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
+    solid = big[..., 3] > 0.5
+    tmp = big.copy(); tmp[..., 3] = solid
+    big[..., :3] = dilate(tmp)[..., :3]
+    if kind == 'normal': big[..., :3][~solid] = (0.5, 0.5, 1.0)
+    # Byte buffer stores these values as-is: albedo already sRGB-encoded above, normals raw.
+    img = bpy.data.images.new(os.path.basename(out), CELL * GRID, CELL * GRID, alpha=True, float_buffer=False)
+    img.colorspace_settings.name = 'sRGB' if kind == 'albedo' else 'Non-Color'
     img.pixels.foreach_set(big.ravel()); img.filepath_raw = out; img.file_format = 'PNG'; img.save()
     return img
 atlas_a = assemble(cells['albedo'], f'{OUT}/{NAME}_atlas_albedo.png')
-atlas_n = assemble(cells['normal'], f'{OUT}/{NAME}_atlas_normal.png')
+atlas_n = assemble(cells['normal'], f'{OUT}/{NAME}_atlas_normal.png', 'normal')
 
 # --- cards ---
 def card_material():
@@ -198,10 +235,9 @@ def build_cards(k, scale):
     cents, lab = kmeans(isl_c, k)
     bm = bmesh.new(); uvl = bm.loops.layers.uv.new('UVMap')
     normals = []
+    vlab = lab[island]; order = np.argsort(vlab, kind='stable'); bounds = np.searchsorted(vlab[order], np.arange(len(cents) + 1))
     for j in range(len(cents)):
-        isl = np.where(lab == j)[0]
-        if not len(isl): continue
-        pts = co[np.isin(island, isl)]
+        pts = co[order[bounds[j]:bounds[j + 1]]]
         if len(pts) < 3: continue
         c = pts.mean(0); _, s, vt = np.linalg.svd(pts - c, full_matrices=False)
         a0 = np.abs((pts - c) @ vt[0]).max() * scale; a1 = np.abs((pts - c) @ vt[1]).max() * scale
@@ -230,10 +266,10 @@ def decimated_wood(target):
 def export(objs, path):
     bpy.ops.object.select_all(action='DESELECT')
     for o in objs: o.select_set(True)
-    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_image_format='WEBP', export_apply=True)
+    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format='GLB', export_image_format='AUTO', export_apply=True)
 
 stats = {'name': NAME, 'source': os.path.basename(SRC), 'height_m': round(H, 2), 'source_tris': tris(wood) + tris(leaves)}
-for lod, (k, wt, sc) in enumerate(((LOD0_CARDS, 6000, 1.15), (LOD1_CARDS, 1200, 1.35))):
+for lod, (k, wt, sc) in enumerate(((LOD0_CARDS, 6000, 1.0), (LOD1_CARDS, 1200, 1.2))):
     w = decimated_wood(wt); cd = build_cards(k, sc)
     export([w, cd], f'{OUT}/{NAME}_lod{lod}.glb')
     stats[f'lod{lod}_tris'] = tris(w) + tris(cd)
@@ -262,11 +298,11 @@ for iy in range(N):
         for what in ('albedo', 'normal'):
             leaves.material_slots[0].material = unlit_from(leaf_mat, what)
             for s, m in zip(wood.material_slots, orig_wood_mats): s.material = unlit_from(m, what) if m else None
-            p = f'{OUT}/_imp_{what}_{iy}_{ix}.png'; scene.render.filepath = p
+            p = f'{OUT}/_imp_{what}_{iy}_{ix}.exr'; scene.render.filepath = p
             bpy.ops.render.render(write_still=True); passes[what].append(p)
 CELL, GRID = IMP, N
 assemble(passes['albedo'], f'{OUT}/{NAME}_impostor_albedo.png')
-assemble(passes['normal'], f'{OUT}/{NAME}_impostor_normal.png')
+assemble(passes['normal'], f'{OUT}/{NAME}_impostor_normal.png', 'normal')
 stats.pop('_objs', None)
 stats.update({'impostor': {'grid': N, 'cell_px': IMP, 'radius_m': round(R, 2), 'center': [round(center.x, 2), round(center.y, 2), round(center.z, 2)], 'layout': 'hemi-octahedral, z-up'}})
 json.dump(stats, open(f'{OUT}/{NAME}.json', 'w'), indent=2)

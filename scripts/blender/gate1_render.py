@@ -52,7 +52,15 @@ for m in bpy.data.materials:
         col = b.inputs['Base Color'].links[0].from_socket if b.inputs['Base Color'].links else None
         if col: nt2.links.new(col, tl.inputs['Color'])
         surf = out.inputs['Surface'].links[0].from_socket
-        nt2.links.new(surf, mx.inputs[1]); nt2.links.new(tl.outputs[0], mx.inputs[2]); nt2.links.new(mx.outputs[0], out.inputs['Surface'])
+        nt2.links.new(surf, mx.inputs[1]); nt2.links.new(tl.outputs[0], mx.inputs[2])
+        # Alpha-test at 0.5 like the engine (alphaTest + alpha-to-coverage), applied after the
+        # translucency mix so no part of the card square stays opaque.
+        cut = nt2.nodes.new('ShaderNodeMixShader'); tr = nt2.nodes.new('ShaderNodeBsdfTransparent')
+        if b.inputs['Alpha'].links:
+            th = nt2.nodes.new('ShaderNodeMath'); th.operation = 'GREATER_THAN'; th.inputs[1].default_value = 0.5
+            nt2.links.new(b.inputs['Alpha'].links[0].from_socket, th.inputs[0]); nt2.links.new(th.outputs[0], cut.inputs['Fac'])
+        nt2.links.new(tr.outputs[0], cut.inputs[1]); nt2.links.new(mx.outputs[0], cut.inputs[2])
+        nt2.links.new(cut.outputs[0], out.inputs['Surface'])
 mins = Vector((1e9,) * 3); maxs = Vector((-1e9,) * 3)
 for o in objs:
     for c in o.bound_box:
