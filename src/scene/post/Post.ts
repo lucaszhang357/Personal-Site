@@ -29,12 +29,20 @@ vec3 agx(vec3 color) {
   color = inset * color;
   color = clamp((log2(max(color, 1e-10)) - minEv) / (maxEv - minEv), 0.0, 1.0);
   color = agxContrast(color);
+  // AgX look, a milder Blender "Punchy" (ASC CDL in AgX space: power 1.35, sat 1.4 there).
+  // Base AgX reads as a grey, low-saturation print; daylight on turf needs more bite.
+  {
+    float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    color = pow(color, vec3(1.18));
+    color = luma + 1.22 * (color - luma);
+  }
   color = outset * color;
   color = pow(max(vec3(0.0), color), vec3(2.2));
   return clamp(LINEAR_REC2020_TO_LINEAR_SRGB * color, 0.0, 1.0);
 }
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-  vec3 c = agx(inputColor.rgb * uExposure);
+  // x1.32: the look's power curve pulls mid-grey down; this puts the 18% card back at sRGB ~120.
+  vec3 c = agx(inputColor.rgb * uExposure * 1.32);
   // Mild print contrast after the one tone map: deep shade can reach near black,
   // clouds keep their detail. Saturation 1 is the photograph as shot.
   c = mix(c, c * c * (3.0 - 2.0 * c), 0.22);
