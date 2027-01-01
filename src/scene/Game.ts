@@ -825,17 +825,19 @@ export class Game {
       this.goalFov = fovFor(35);
       this.chasing = false;
     } else if (long && t < fe - 1.6) {
-      // C: trail ~9 m behind and 3 m below the ball, 28 mm. The camera rides
-      // with the ball (no spring lag at 70 m/s); only the offset is smoothed.
-      const want = dirH.clone().multiplyScalar(-9).add(new Vector3(0, -3, 0));
+      // C: trail ~12 m behind and 2.5 m above the ball, 28 mm, looking a quarter of the
+      // way from the ball to where it will land, so the hole stays in frame under it
+      // (a camera below the ball framed only sky). The camera rides with the ball (no
+      // spring lag at 70 m/s); only the offset is smoothed.
+      const want = dirH.clone().multiplyScalar(-12).add(new Vector3(0, 2.5, 0));
       if (!this.chasing) { this.chaseOffset.copy(this.camPos).sub(b); this.chasing = true; }
       this.chaseOffset.lerp(want, 1 - Math.exp(-dt * 3.5));
       this.camPos.copy(b).add(this.chaseOffset);
       this.camPos.y = Math.max(this.camPos.y, heightAt(this.camPos.x, this.camPos.z) + 2);
       this.camVel.set(0, 0, 0);
       this.goalPos.copy(this.camPos);
-      this.goalLook.copy(b);
-      this.lookPos.copy(b);
+      this.goalLook.copy(b).lerp(land, 0.25);
+      this.lookPos.lerp(this.goalLook, 1 - Math.exp(-dt * 5)); // eases out of the tilt-up
       this.goalFov = fovFor(28);
     } else {
       // D: settle ahead of the landing area, low, 40 mm. The ball drops into
