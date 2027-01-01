@@ -4,6 +4,10 @@
 - Sorts Mill Goudy, by Barry Schwartz. SIL Open Font License 1.1. Via @fontsource/sorts-mill-goudy.
 - Libre Franklin, by Impallari Type. SIL Open Font License 1.1. Via @fontsource/libre-franklin.
 
+## Course data
+- Elevation data: USGS 3DEP. The 2024 lidar point cloud "PA_17County_D24" (project PA_17Co_5_D24, tiles 18TWK513453, 18TWK513454, 18TWK514453), U.S. Geological Survey 3D Elevation Program, public domain. Processed by `tools/yardley_scan.py` and `tools/course_build.py` into `public/course/` (bare-ground heights, tree positions and sizes, building footprints).
+- Outlines of No. 1 (tees, fairway, green, bunkers, cart paths) were traced from that lidar and, for shapes only, from USDA NAIP aerial imagery (public domain). No imagery is shipped.
+
 ## Audio, models, textures
 Licensed or CC0 files only. Nothing was bought.
 
