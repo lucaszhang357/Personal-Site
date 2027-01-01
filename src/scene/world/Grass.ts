@@ -24,9 +24,10 @@ import { rng } from './noise';
 
 export interface GrassLod { count: number; tile: number; r0: number; r1: number }
 export const GRASS_TIERS = {
-  high: { near: { count: 72000, tile: 10, r0: 3.2, r1: 4.9 }, far: { count: 36000, tile: 46, r0: 3.5, r1: 22 } },
-  medium: { near: { count: 52000, tile: 9, r0: 2.8, r1: 4.4 }, far: { count: 20000, tile: 40, r0: 2.8, r1: 18 } },
-  low: { near: { count: 14000, tile: 6, r0: 2.0, r1: 3.2 }, far: { count: 0, tile: 30, r0: 2.0, r1: 12 } },
+  // Near blades to ~7 m (rough reads as 60-80 mm grass at the feet), far tufts to 30 m.
+  high: { near: { count: 110000, tile: 12, r0: 4.3, r1: 5.9 }, far: { count: 80000, tile: 56, r0: 4.6, r1: 28 } },
+  medium: { near: { count: 100000, tile: 12, r0: 4.2, r1: 5.8 }, far: { count: 60000, tile: 50, r0: 4.5, r1: 24 } },
+  low: { near: { count: 22000, tile: 7, r0: 2.4, r1: 3.6 }, far: { count: 14000, tile: 36, r0: 2.6, r1: 14 } },
 } as const;
 
 function bladeGeo(far: boolean, max: number, seed: number) {
