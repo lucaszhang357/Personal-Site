@@ -533,7 +533,7 @@ export function buildTrees(tier: keyof typeof TREE_TIERS) {
   const H0 = 1, H1 = 2;
   // Main-pass triangle budgets for LOD0 and LOD1: in a dense stand the LOD radii shrink
   // (nearest trees keep the detail) rather than the frame blowing through the scene budget.
-  let B0 = mobile ? 40e3 : 110e3, B1 = mobile ? 45e3 : 160e3;
+  let B0 = mobile ? 40e3 : 80e3, B1 = mobile ? 45e3 : 110e3;
   const HB = 128, hist0 = new Float32Array(HB), hist1 = new Float32Array(HB);
   let nearE = near, midE = mid;
   // Per tree: instance matrix (16), crown centre in world space (3), aTree (4).
@@ -748,7 +748,7 @@ function buildings() {
   }
   if (!walls.length) return g;
   const mats = [
-    new MeshStandardMaterial({ color: '#cbc4b3', roughness: 0.9 }), // painted siding, off-white
+    new MeshStandardMaterial({ color: '#aaa496', roughness: 0.9 }), // painted siding, weathered grey-tan (an off-white box glared)
     new MeshStandardMaterial({ color: '#4a4d50', roughness: 0.75 }), // asphalt shingle
     new MeshStandardMaterial({ color: '#7a5646', roughness: 0.9 }), // brick
   ];
