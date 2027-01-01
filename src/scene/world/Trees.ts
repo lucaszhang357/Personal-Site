@@ -44,7 +44,7 @@ type Kind = 'broad' | 'conifer';
  * Kind: conifer where the canopy is narrow for its height (crown radius under
  * 0.2 x height) or inside the right of the dogleg; broadleaf elsewhere.
  */
-export const TREE_TIERS = { high: { count: 720, near: 40 }, medium: { count: 560, near: 40 }, low: { count: 520, near: 30 } } as const;
+export const TREE_TIERS = { high: { count: 720, near: 40 }, medium: { count: 560, near: 40 }, low: { count: 520, near: 25 } } as const;
 
 /**
  * The scans. `r` = crown radius (m) at the scan's native height (from the LOD0
@@ -526,7 +526,7 @@ export function buildTrees(tier: keyof typeof TREE_TIERS) {
   const models = MODELS.map((m) => makeModel(m.name, cap));
   for (const m of models) group.add(m.levels[0].wood, m.levels[0].cards, m.levels[1].wood, m.levels[1].cards, m.imp);
 
-  let near: number = TREE_TIERS[tier].near, mid = mobile ? 70 : 90;
+  let near: number = TREE_TIERS[tier].near, mid = mobile ? 55 : 90;
   let lean = mobile;
   // Half-widths of the crossfade bands (m). Narrow: a tree that comes to rest inside
   // a band shows the dither pattern for as long as the camera holds still.
@@ -686,7 +686,7 @@ export function buildTrees(tier: keyof typeof TREE_TIERS) {
   return {
     group, update, ready,
     /** Low tier: LOD1 stops casting, impostors from 70 m. */
-    lite(on: boolean) { lean = on; mid = on ? 70 : 90; dirty = true; },
+    lite(on: boolean) { lean = on; mid = on ? 55 : 90; dirty = true; },
     /** LOD0 radius (m). */
     setNear(r: number) { near = Math.min(r, mid - H1 - H0 - 1); dirty = true; },
     /** look.json: per-species foliage tint and impostor shade. */

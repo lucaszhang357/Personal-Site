@@ -27,7 +27,7 @@ export const GRASS_TIERS = {
   // Near blades to ~7 m (rough reads as 60-80 mm grass at the feet), far tufts to 30 m.
   high: { near: { count: 110000, tile: 12, r0: 4.3, r1: 5.9 }, far: { count: 80000, tile: 56, r0: 4.6, r1: 28 } },
   medium: { near: { count: 100000, tile: 12, r0: 4.2, r1: 5.8 }, far: { count: 60000, tile: 50, r0: 4.5, r1: 24 } },
-  low: { near: { count: 16000, tile: 6, r0: 2.2, r1: 3.3 }, far: { count: 8000, tile: 32, r0: 2.4, r1: 12 } },
+  low: { near: { count: 12000, tile: 5.5, r0: 2.0, r1: 3.0 }, far: { count: 6000, tile: 30, r0: 2.2, r1: 11 } },
 } as const;
 
 function bladeGeo(far: boolean, max: number, seed: number) {
