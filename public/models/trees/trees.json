@@ -13,13 +13,13 @@
   "bytes": {
    "desktop": {
     "glb": 1177456,
-    "impostor": 317188,
-    "total": 1494644
+    "impostor": 624978,
+    "total": 1802434
    },
    "mobile": {
     "glb": 543588,
-    "impostor": 203732,
-    "total": 747320
+    "impostor": 199445,
+    "total": 743033
    }
   },
   "tris": {
@@ -46,13 +46,13 @@
   "bytes": {
    "desktop": {
     "glb": 1291716,
-    "impostor": 166577,
-    "total": 1458293
+    "impostor": 297862,
+    "total": 1589578
    },
    "mobile": {
     "glb": 737644,
-    "impostor": 113991,
-    "total": 851635
+    "impostor": 108855,
+    "total": 846499
    }
   },
   "tris": {
@@ -79,13 +79,13 @@
   "bytes": {
    "desktop": {
     "glb": 1070200,
-    "impostor": 165869,
-    "total": 1236069
+    "impostor": 297528,
+    "total": 1367728
    },
    "mobile": {
     "glb": 662752,
-    "impostor": 113040,
-    "total": 775792
+    "impostor": 109588,
+    "total": 772340
    }
   },
   "tris": {
@@ -112,13 +112,13 @@
   "bytes": {
    "desktop": {
     "glb": 1237288,
-    "impostor": 184989,
-    "total": 1422277
+    "impostor": 335914,
+    "total": 1573202
    },
    "mobile": {
     "glb": 720904,
-    "impostor": 125434,
-    "total": 846338
+    "impostor": 118947,
+    "total": 839851
    }
   },
   "tris": {
@@ -145,13 +145,13 @@
   "bytes": {
    "desktop": {
     "glb": 1301748,
-    "impostor": 179887,
-    "total": 1481635
+    "impostor": 331563,
+    "total": 1633311
    },
    "mobile": {
     "glb": 719456,
-    "impostor": 119759,
-    "total": 839215
+    "impostor": 117473,
+    "total": 836929
    }
   },
   "tris": {

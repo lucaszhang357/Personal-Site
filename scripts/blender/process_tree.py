@@ -2,15 +2,21 @@
 Turn a full-resolution CC0 tree scan (Poly Haven glTF) into game LODs.
 
   blender -b --factory-startup -P scripts/blender/process_tree.py -- \
-      <in.gltf> <out_dir> <name> [lod0_cards=3000] [lod1_cards=500]
+      <in.gltf> <out_dir> <name> [lod0_cards=3000] [lod1_cards=500] [obj=-1]
+
+  obj: one tree out of a multi-tree scan, by sorted mesh name (fir_tree_01: 0 = fir_a,
+       1 = fir_b, 2 = fir_c).
 
 LOD0: wood decimated to ~6k tris (root flare protected); leaves replaced by one
       square card per k-means clump of the scan's own leaf islands, textured by an
       atlas cell rendered off the real scan at that same clump scale (albedo+alpha,
       tangent-space normal).
 LOD1: wood ~2k tris (loose twigs dropped first), larger clumps as crossed card pairs.
-LOD2: octahedral impostor, 8x8 hemi-octahedral views of the full-res scan.
+LOD2: octahedral impostor, 8x8 hemi-octahedral views of the full-res scan, 512 px per
+      view (4096 px atlas; compress-trees.mjs downsizes it per variant).
       SKIP_IMPOSTOR=1 keeps an existing impostor (it depends only on the scan).
+      IMPOSTOR_ONLY=1 bakes only the impostor (no atlas, cards, LODs or .glb) and
+      writes <name>.json with just the height and impostor fields.
 Card normals are bent out from the crown centre. Output: <name>.glb (nodes
 <name>_lod0_*, <name>_lod1_*, shared WebP textures), <name>_atlas_*.png,
 <name>_impostor_*.png, <name>.json.
@@ -75,6 +81,119 @@ bb = np.array([v.co[:] for v in leaves.data.vertices])
 crown_c = Vector(((bb[:, 0].min() + bb[:, 0].max()) / 2, (bb[:, 1].min() + bb[:, 1].max()) / 2, (bb[:, 2].min() + bb[:, 2].max()) / 2))
 print(f'[{NAME}] height {H:.1f} m, wood {tris(wood)} tris, leaves {tris(leaves)} tris')
 
+# --- render setup shared by the atlas cells and the impostor views ---
+scene = bpy.context.scene
+scene.render.engine = 'CYCLES'
+scene.cycles.samples = 24
+scene.cycles.use_denoising = False
+scene.render.film_transparent = True
+scene.render.image_settings.file_format = 'OPEN_EXR'
+scene.render.image_settings.color_mode = 'RGBA'
+scene.render.image_settings.color_depth = '16'
+scene.view_settings.view_transform = 'Raw'  # cells are linear EXR; sRGB is encoded once in assemble()
+scene.world = bpy.data.worlds.new('w'); scene.world.color = (0, 0, 0)
+
+def unlit_from(mat, what):
+    """Copy of the leaf material that emits albedo (or normal) and keeps alpha."""
+    m = mat.copy(); nt = m.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+    out = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL')
+    em = nt.nodes.new('ShaderNodeEmission'); tr = nt.nodes.new('ShaderNodeBsdfTransparent'); mix = nt.nodes.new('ShaderNodeMixShader')
+    if what == 'albedo':
+        lk = bsdf.inputs['Base Color'].links
+        if lk: nt.links.new(lk[0].from_socket, em.inputs['Color'])
+        else: em.inputs['Color'].default_value = bsdf.inputs['Base Color'].default_value
+    else:
+        geo = nt.nodes.new('ShaderNodeNewGeometry'); vt = nt.nodes.new('ShaderNodeVectorTransform')
+        vt.vector_type = 'NORMAL'; vt.convert_from = 'WORLD'; vt.convert_to = 'CAMERA'
+        nt.links.new(geo.outputs['Normal'], vt.inputs['Vector'])
+        mapr = nt.nodes.new('ShaderNodeVectorMath'); mapr.operation = 'MULTIPLY_ADD'
+        mapr.inputs[1].default_value = (0.5, 0.5, -0.5); mapr.inputs[2].default_value = (0.5, 0.5, 0.5)
+        nt.links.new(vt.outputs['Vector'], mapr.inputs[0]); nt.links.new(mapr.outputs['Vector'], em.inputs['Color'])
+    al = bsdf.inputs['Alpha'].links
+    if al: nt.links.new(al[0].from_socket, mix.inputs['Fac'])
+    else: mix.inputs['Fac'].default_value = 1.0
+    nt.links.new(tr.outputs[0], mix.inputs[1]); nt.links.new(em.outputs[0], mix.inputs[2])
+    nt.links.new(mix.outputs[0], out.inputs['Surface'])
+    return m
+
+cam_d = bpy.data.cameras.new('c'); cam_d.type = 'ORTHO'
+cam = bpy.data.objects.new('c', cam_d); scene.collection.objects.link(cam); scene.camera = cam
+
+def dilate(rgba, steps=12):
+    """Bleed colour into transparent texels so mips and filtering never pull in black or fringe."""
+    rgb, a = rgba[..., :3].copy(), rgba[..., 3] > 0.5
+    filled = a.copy()
+    for _ in range(steps):
+        acc = np.zeros_like(rgb); cnt = np.zeros(a.shape, np.float32)
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            m = np.roll(filled, (dy, dx), (0, 1)); acc += np.roll(rgb, (dy, dx), (0, 1)) * m[..., None]; cnt += m
+        grow = (~filled) & (cnt > 0)
+        rgb[grow] = acc[grow] / cnt[grow][:, None]; filled |= grow
+    rgba[..., :3] = rgb
+    return rgba
+
+def assemble(paths, out, kind='albedo', cell=None, grid=None):
+    cell, grid = cell or CELL, grid or GRID
+    big = np.zeros((cell * grid, cell * grid, 4), np.float32)
+    for i, p in enumerate(paths):
+        im = bpy.data.images.load(p); im.colorspace_settings.name = 'Non-Color'  # linear floats as rendered
+        a = np.empty(cell * cell * 4, np.float32); im.pixels.foreach_get(a)
+        y, x = divmod(i, grid); big[y * cell:(y + 1) * cell, x * cell:(x + 1) * cell] = a.reshape(cell, cell, 4)
+        bpy.data.images.remove(im)
+        if not os.environ.get("KEEP_CELLS"): os.remove(p)
+    # Cells are linear, premultiplied EXR. Unpremultiply, encode albedo to sRGB once, then keep
+    # the solid leaf texels' colour and bleed it outward (no edge fringe, no black in the mips).
+    a = big[..., 3:4]; big[..., :3] = np.where(a > 1e-4, big[..., :3] / np.maximum(a, 1e-4), 0)
+    if kind == 'albedo':
+        c = np.clip(big[..., :3], 0, 1); big[..., :3] = np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
+    solid = big[..., 3] > 0.5
+    tmp = big.copy(); tmp[..., 3] = solid
+    big[..., :3] = dilate(tmp)[..., :3]
+    if kind == 'normal': big[..., :3][~solid] = (0.5, 0.5, 1.0)
+    # Byte buffer stores these values as-is: albedo already sRGB-encoded above, normals raw.
+    img = bpy.data.images.new(os.path.basename(out), cell * grid, cell * grid, alpha=True, float_buffer=False)
+    img.colorspace_settings.name = 'sRGB' if kind == 'albedo' else 'Non-Color'
+    img.pixels.foreach_set(big.ravel()); img.filepath_raw = out; img.file_format = 'PNG'; img.save()
+    return img
+
+# --- LOD2: octahedral impostor from the full-res scan (8x8 hemi-octahedral views) ---
+IMP, N = 512, 8  # px per view, views per side -> 4096 px atlas
+def hemi_oct_dir(u, v):
+    x, y = u - v, u + v - 1
+    z = 1 - abs(x) - abs(y)
+    return Vector((x, y, max(z, 0.0))).normalized()  # z-up hemisphere
+def bake_impostor(stats):
+    leaves.hide_render = wood.hide_render = False
+    scene.render.resolution_x = scene.render.resolution_y = IMP
+    scene.render.use_persistent_data = True  # 128 renders of one scan: build the BVH once
+    R = max(H, float(np.ptp(bb[:, 0])), float(np.ptp(bb[:, 1]))) * 0.6
+    center = Vector((float(crown_c.x), float(crown_c.y), H / 2))
+    cam_d.ortho_scale = R * 2; cam_d.clip_start, cam_d.clip_end = 0.1, 200
+    passes = {'albedo': [], 'normal': []}
+    orig_wood_mats = [s.material for s in wood.material_slots]
+    unlit = {w: (unlit_from(leaf_mat, w), [unlit_from(m, w) if m else None for m in orig_wood_mats]) for w in ('albedo', 'normal')}
+    for iy in range(N):
+        for ix in range(N):
+            d = hemi_oct_dir((ix + 0.5) / N, (iy + 0.5) / N)
+            cam.location = center + d * 60
+            cam.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
+            for what in ('albedo', 'normal'):
+                leaves.material_slots[0].material = unlit[what][0]
+                for s, m in zip(wood.material_slots, unlit[what][1]): s.material = m
+                p = f'{OUT}/_imp_{what}_{iy}_{ix}.exr'; scene.render.filepath = p
+                bpy.ops.render.render(write_still=True); passes[what].append(p)
+    assemble(passes['albedo'], f'{OUT}/{NAME}_impostor_albedo.png', cell=IMP, grid=N)
+    assemble(passes['normal'], f'{OUT}/{NAME}_impostor_normal.png', 'normal', cell=IMP, grid=N)
+    stats.pop('_objs', None)
+    stats.update({'impostor': {'grid': N, 'cell_px': IMP, 'radius_m': round(R, 2), 'center': [round(center.x, 2), round(center.y, 2), round(center.z, 2)], 'layout': 'hemi-octahedral, z-up'}})
+    json.dump(stats, open(f'{OUT}/{NAME}.json', 'w'), indent=2)
+    print('STATS', json.dumps(stats))
+if os.environ.get('IMPOSTOR_ONLY'):
+    bake_impostor({'name': NAME, 'source': os.path.basename(SRC), 'height_m': round(H, 2)})
+    sys.stdout.flush(); os._exit(0)
+
+
 # --- leaf islands -> clusters ---
 me = leaves.data
 nv = len(me.vertices)
@@ -111,42 +230,6 @@ def kmeans(pts, k, iters=10):
             c[:, ax] = np.where(cnt > 0, s / np.maximum(cnt, 1), c[:, ax])
     return c, lab
 
-# --- atlas: render 16 representative clusters off the real scan ---
-scene = bpy.context.scene
-scene.render.engine = 'CYCLES'
-scene.cycles.samples = 24
-scene.cycles.use_denoising = False
-scene.render.film_transparent = True
-scene.render.image_settings.file_format = 'OPEN_EXR'
-scene.render.image_settings.color_mode = 'RGBA'
-scene.render.image_settings.color_depth = '16'
-scene.view_settings.view_transform = 'Raw'  # cells are linear EXR; sRGB is encoded once in assemble()
-scene.world = bpy.data.worlds.new('w'); scene.world.color = (0, 0, 0)
-
-def unlit_from(mat, what):
-    """Copy of the leaf material that emits albedo (or normal) and keeps alpha."""
-    m = mat.copy(); nt = m.node_tree
-    bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
-    out = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL')
-    em = nt.nodes.new('ShaderNodeEmission'); tr = nt.nodes.new('ShaderNodeBsdfTransparent'); mix = nt.nodes.new('ShaderNodeMixShader')
-    if what == 'albedo':
-        lk = bsdf.inputs['Base Color'].links
-        if lk: nt.links.new(lk[0].from_socket, em.inputs['Color'])
-        else: em.inputs['Color'].default_value = bsdf.inputs['Base Color'].default_value
-    else:
-        geo = nt.nodes.new('ShaderNodeNewGeometry'); vt = nt.nodes.new('ShaderNodeVectorTransform')
-        vt.vector_type = 'NORMAL'; vt.convert_from = 'WORLD'; vt.convert_to = 'CAMERA'
-        nt.links.new(geo.outputs['Normal'], vt.inputs['Vector'])
-        mapr = nt.nodes.new('ShaderNodeVectorMath'); mapr.operation = 'MULTIPLY_ADD'
-        mapr.inputs[1].default_value = (0.5, 0.5, -0.5); mapr.inputs[2].default_value = (0.5, 0.5, 0.5)
-        nt.links.new(vt.outputs['Vector'], mapr.inputs[0]); nt.links.new(mapr.outputs['Vector'], em.inputs['Color'])
-    al = bsdf.inputs['Alpha'].links
-    if al: nt.links.new(al[0].from_socket, mix.inputs['Fac'])
-    else: mix.inputs['Fac'].default_value = 1.0
-    nt.links.new(tr.outputs[0], mix.inputs[1]); nt.links.new(em.outputs[0], mix.inputs[2])
-    nt.links.new(mix.outputs[0], out.inputs['Surface'])
-    return m
-
 CELL, GRID = 512, 4
 # Atlas cells are rendered at the same clump scale the cards use: cells 0-7 are LOD0-sized
 # clusters (one card each), cells 8-15 LOD1-sized. A cell rendered from a bigger clump than
@@ -160,8 +243,6 @@ def typical(lab, n):
     if len(mid) < n: mid = ids
     return rng.choice(mid, n, replace=len(mid) < n)
 cell_src = [(0, j) for j in typical(clus[0][1], 8)] + [(1, j) for j in typical(clus[1][1], 8)]
-cam_d = bpy.data.cameras.new('c'); cam_d.type = 'ORTHO'
-cam = bpy.data.objects.new('c', cam_d); scene.collection.objects.link(cam); scene.camera = cam
 scene.render.resolution_x = scene.render.resolution_y = CELL
 leaves.hide_render = True; wood.hide_render = True
 poly_v0 = np.empty(len(me.polygons), np.int64); me.polygons.foreach_get('loop_start', poly_v0)
@@ -206,41 +287,6 @@ for ci, (l, j) in enumerate(cell_src):
 bpy.data.objects.remove(sub)
 leaves.material_slots[0].material = leaf_mat
 
-def dilate(rgba, steps=12):
-    """Bleed colour into transparent texels so mips and filtering never pull in black or fringe."""
-    rgb, a = rgba[..., :3].copy(), rgba[..., 3] > 0.5
-    filled = a.copy()
-    for _ in range(steps):
-        acc = np.zeros_like(rgb); cnt = np.zeros(a.shape, np.float32)
-        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            m = np.roll(filled, (dy, dx), (0, 1)); acc += np.roll(rgb, (dy, dx), (0, 1)) * m[..., None]; cnt += m
-        grow = (~filled) & (cnt > 0)
-        rgb[grow] = acc[grow] / cnt[grow][:, None]; filled |= grow
-    rgba[..., :3] = rgb
-    return rgba
-
-def assemble(paths, out, kind='albedo'):
-    big = np.zeros((CELL * GRID, CELL * GRID, 4), np.float32)
-    for i, p in enumerate(paths):
-        im = bpy.data.images.load(p); im.colorspace_settings.name = 'Non-Color'  # linear floats as rendered
-        a = np.empty(CELL * CELL * 4, np.float32); im.pixels.foreach_get(a)
-        y, x = divmod(i, GRID); big[y * CELL:(y + 1) * CELL, x * CELL:(x + 1) * CELL] = a.reshape(CELL, CELL, 4)
-        bpy.data.images.remove(im)
-        if not os.environ.get("KEEP_CELLS"): os.remove(p)
-    # Cells are linear, premultiplied EXR. Unpremultiply, encode albedo to sRGB once, then keep
-    # the solid leaf texels' colour and bleed it outward (no edge fringe, no black in the mips).
-    a = big[..., 3:4]; big[..., :3] = np.where(a > 1e-4, big[..., :3] / np.maximum(a, 1e-4), 0)
-    if kind == 'albedo':
-        c = np.clip(big[..., :3], 0, 1); big[..., :3] = np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
-    solid = big[..., 3] > 0.5
-    tmp = big.copy(); tmp[..., 3] = solid
-    big[..., :3] = dilate(tmp)[..., :3]
-    if kind == 'normal': big[..., :3][~solid] = (0.5, 0.5, 1.0)
-    # Byte buffer stores these values as-is: albedo already sRGB-encoded above, normals raw.
-    img = bpy.data.images.new(os.path.basename(out), CELL * GRID, CELL * GRID, alpha=True, float_buffer=False)
-    img.colorspace_settings.name = 'sRGB' if kind == 'albedo' else 'Non-Color'
-    img.pixels.foreach_set(big.ravel()); img.filepath_raw = out; img.file_format = 'PNG'; img.save()
-    return img
 atlas_a = assemble(cells['albedo'], f'{OUT}/{NAME}_atlas_albedo.png')
 atlas_n = assemble(cells['normal'], f'{OUT}/{NAME}_atlas_normal.png', 'normal')
 
@@ -368,33 +414,4 @@ if os.environ.get('SKIP_IMPOSTOR') and os.path.exists(f'{OUT}/{NAME}_impostor_al
     stats['impostor'] = json.load(open(_prev))['impostor']
     json.dump(stats, open(_prev, 'w'), indent=2); print('STATS', json.dumps(stats)); sys.stdout.flush(); os._exit(0)
 
-# --- LOD2: octahedral impostor from the full-res scan (8x8 hemi-octahedral views) ---
-IMP, N = 256, 8
-leaves.hide_render = wood.hide_render = False
-scene.render.resolution_x = scene.render.resolution_y = IMP
-R = max(H, float(np.ptp(bb[:, 0])), float(np.ptp(bb[:, 1]))) * 0.6
-center = Vector((float(crown_c.x), float(crown_c.y), H / 2))
-cam_d.ortho_scale = R * 2; cam_d.clip_start, cam_d.clip_end = 0.1, 200
-def hemi_oct_dir(u, v):
-    x, y = u - v, u + v - 1
-    z = 1 - abs(x) - abs(y)
-    return Vector((x, y, max(z, 0.0))).normalized()  # z-up hemisphere
-passes = {'albedo': [], 'normal': []}
-orig_wood_mats = [s.material for s in wood.material_slots]
-for iy in range(N):
-    for ix in range(N):
-        d = hemi_oct_dir((ix + 0.5) / N, (iy + 0.5) / N)
-        cam.location = center + d * 60
-        cam.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
-        for what in ('albedo', 'normal'):
-            leaves.material_slots[0].material = unlit_from(leaf_mat, what)
-            for s, m in zip(wood.material_slots, orig_wood_mats): s.material = unlit_from(m, what) if m else None
-            p = f'{OUT}/_imp_{what}_{iy}_{ix}.exr'; scene.render.filepath = p
-            bpy.ops.render.render(write_still=True); passes[what].append(p)
-CELL, GRID = IMP, N
-assemble(passes['albedo'], f'{OUT}/{NAME}_impostor_albedo.png')
-assemble(passes['normal'], f'{OUT}/{NAME}_impostor_normal.png', 'normal')
-stats.pop('_objs', None)
-stats.update({'impostor': {'grid': N, 'cell_px': IMP, 'radius_m': round(R, 2), 'center': [round(center.x, 2), round(center.y, 2), round(center.z, 2)], 'layout': 'hemi-octahedral, z-up'}})
-json.dump(stats, open(f'{OUT}/{NAME}.json', 'w'), indent=2)
-print('STATS', json.dumps(stats))
+bake_impostor(stats)

@@ -9,23 +9,34 @@
 //                         materials are merged into one atlas so wood is one draw.
 //   <name>_imp_albedo[_mobile].ktx2   8x8 hemi-octahedral impostor, ETC1S, Y-flipped
 //                                     so v runs bottom-up like the Blender layout.
+//                                     2048 px desktop / 1024 mobile (from the 4096 bake).
+//                                     Mips are built here, not by basisu: every mip's
+//                                     alpha is rescaled per view so the share of texels
+//                                     passing the 0.5 alpha test matches mip 0 (far
+//                                     crowns keep their coverage instead of thinning).
 //   <name>_imp_normal[_mobile].ktx2   view-space normal (rgb) + depth bulge (alpha,
 //                                     derived from the silhouette: 1 = nearest), UASTC.
 // trees.json collects the per-tree numbers Trees.ts needs (y-up, metres).
+//
+// IMPOSTOR_ONLY=1 rewrites only the impostor KTX2s and the impostor fields of trees.json;
+// the shipped .glb files and their bytes/tris entries are left as they are (needs only
+// <name>.json + <name>_impostor_*.png in reference/assets-out/<name>/).
 // The basis transcoder is copied to public/basis/ for KTX2Loader.
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, KHRTextureBasisu } from '@gltf-transform/extensions';
 import { dedup, meshopt, prune } from '@gltf-transform/functions';
 import { MeshoptEncoder } from 'meshoptimizer';
 import { encodeToKTX2 } from 'ktx2-encoder';
+import { read as readKTX2, write as writeKTX2 } from 'ktx-parse';
 import sharp from 'sharp';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 
 const SRC = 'reference/assets-out';
 const OUT = 'public/models/trees';
-const ALL = ['tree_small_02', 'island_tree_01', 'island_tree_02', 'island_tree_03', 'fir_a', 'fir_b', 'fir_c', 'pine_a'];
+const ALL = ['tree_small_02', 'fir_a', 'fir_b', 'fir_c', 'pine_a'];
+const IMPOSTOR_ONLY = !!process.env.IMPOSTOR_ONLY;
 const VARIANTS = {
-  desktop: { suffix: '', atlas: 2048, atlasN: 512, bark: 512, barkN: 256, imp: 1024, impN: 512 },
+  desktop: { suffix: '', atlas: 2048, atlasN: 512, bark: 512, barkN: 256, imp: 2048, impN: 512 },
   mobile: { suffix: '_mobile', atlas: 1024, atlasN: 256, bark: 256, barkN: 128, imp: 1024, impN: 256 },
 };
 
@@ -36,7 +47,7 @@ for (const f of ['basis_transcoder.js', 'basis_transcoder.wasm']) copyFileSync(`
 await MeshoptEncoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
 
-const finished = (n) => ['glb', 'json'].every((e) => existsSync(`${SRC}/${n}/${n}.${e}`)) && existsSync(`${SRC}/${n}/${n}_impostor_albedo.png`) && existsSync(`${SRC}/${n}/${n}_impostor_normal.png`)
+const finished = (n) => (IMPOSTOR_ONLY ? ['json'] : ['glb', 'json']).every((e) => existsSync(`${SRC}/${n}/${n}.${e}`)) && existsSync(`${SRC}/${n}/${n}_impostor_albedo.png`) && existsSync(`${SRC}/${n}/${n}_impostor_normal.png`)
   && !readdirSync(`${SRC}/${n}`).some((f) => f.startsWith('_cell_') || f.startsWith('_imp_'));
 const names = (process.argv.slice(2).length ? process.argv.slice(2) : ALL).filter((n) => {
   if (finished(n)) return true;
@@ -56,6 +67,114 @@ async function ktx2(px, kind, yflip = false) {
     ? { ...common, isUASTC: false, qualityLevel: 96, compressionLevel: 1, isPerceptual: true, isSetKTX2SRGBTransferFunc: true }
     : { ...common, isUASTC: true, uastcLDRQualityLevel: 1, enableRDO: true, rdoQualityLevel: 2.0, needSupercompression: true, isPerceptual: false, isSetKTX2SRGBTransferFunc: false, isNormalMap: kind === 'normal' };
   return encodeToKTX2(new Uint8Array(1), opts);
+}
+
+// ---------- ETC1S KTX2 with our own mip chain ----------
+/**
+ * basisu's JS encoder only builds mips itself. To ship our own, encode the levels as the
+ * slices of one .basis file (one shared ETC1S codebook) and repack them as the mip levels
+ * of a KTX2 (BasisLZ global data = the same codebooks + one image desc per level). The
+ * container header/DFD come from a plain encode of level 0 so the conventions match.
+ */
+function basisToLevels(b) {
+  const u = (o, n) => { let v = 0; for (let i = n - 1; i >= 0; i--) v = v * 256 + b[o + i]; return v; };
+  if (u(0, 2) !== 0x4273) throw new Error('not a .basis file');
+  const headerSize = u(4, 2);
+  if (headerSize !== 77) throw new Error(`unexpected .basis header size ${headerSize}`);
+  const totalSlices = u(14, 3), totalImages = u(17, 3), texFormat = u(20, 1);
+  if (texFormat !== 0) throw new Error(`expected ETC1S .basis, got tex format ${texFormat}`);
+  const slice = (o, n) => b.slice(o, o + n);
+  const g = {
+    endpointCount: u(39, 2), endpointsData: slice(u(41, 4), u(45, 3)),
+    selectorCount: u(48, 2), selectorsData: slice(u(50, 4), u(54, 3)),
+    tablesData: slice(u(57, 4), u(61, 4)), // .basis extended data is its own header extension, not KTX2's
+    extendedData: new Uint8Array(0),
+  };
+  const sd = u(65, 4), imgs = Array.from({ length: totalImages }, () => ({}));
+  for (let i = 0; i < totalSlices; i++) {
+    const o = sd + i * 23, img = u(o, 3), lvl = u(o + 3, 1), alpha = u(o + 4, 1) & 1;
+    if (lvl !== 0) throw new Error('expected one level per .basis image');
+    imgs[img][alpha ? 'a' : 'rgb'] = slice(u(o + 13, 4), u(o + 17, 4));
+    imgs[img].w = u(o + 5, 2); imgs[img].h = u(o + 7, 2);
+  }
+  return { g, imgs };
+}
+async function ktx2ColorMips(levels, yflip) {
+  const common = { generateMipmap: false, isYFlip: yflip, isUASTC: false, qualityLevel: 96, compressionLevel: 1, isPerceptual: true, isSetKTX2SRGBTransferFunc: true };
+  const basis = await encodeToKTX2(levels.map((_, i) => new Uint8Array([i])), { ...common, isKTX2File: false, imageDecoder: async (k) => levels[k[0]] });
+  const { g, imgs } = basisToLevels(basis);
+  if (imgs.length !== levels.length || imgs.some((im, i) => im.w !== levels[i].width || !im.rgb || !im.a)) throw new Error('.basis slices do not match the mip chain');
+  const tpl = readKTX2(await encodeToKTX2(new Uint8Array(1), { ...common, isKTX2File: true, imageDecoder: async () => levels[0] }));
+  tpl.levelCount = levels.length;
+  tpl.levels = imgs.map((im) => {
+    const d = new Uint8Array(im.rgb.length + im.a.length); d.set(im.rgb, 0); d.set(im.a, im.rgb.length);
+    return { levelData: d, uncompressedByteLength: 0 };
+  });
+  tpl.globalData = { ...g, imageDescs: imgs.map((im) => ({ imageFlags: 0, rgbSliceByteOffset: 0, rgbSliceByteLength: im.rgb.length, alphaSliceByteOffset: im.rgb.length, alphaSliceByteLength: im.a.length })) };
+  return writeKTX2(tpl);
+}
+
+/**
+ * Full mip chain of an RGBA8 (sRGB colour) grid atlas. Colour: alpha-weighted box filter in
+ * linear light. Alpha: box filter of the unscaled chain, then per grid cell (whole image once
+ * cells are under a texel) scaled so the count of texels >= 128 matches mip 0's share.
+ */
+const S2L = new Float32Array(256).map((_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+const L2S = (l) => { const c = l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055; return Math.max(0, Math.min(255, Math.round(c * 255))); };
+function coverageMips(px, grid) {
+  const W = px.width, out = [px];
+  // Mip-0 coverage per cell.
+  const cov0 = (cells) => {
+    const c = W / cells, res = new Float64Array(cells * cells);
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) if (px.data[(y * W + x) * 4 + 3] >= 128) res[Math.floor(y / c) * cells + Math.floor(x / c)]++;
+    return res.map((v) => v / (c * c));
+  };
+  const target = { [grid]: cov0(grid), 1: cov0(1) };
+  let lin = new Float32Array(W * W * 4); // linear rgb premultiplied by alpha, alpha 0..1 (unscaled chain)
+  for (let i = 0; i < W * W; i++) { const a = px.data[i * 4 + 3] / 255; for (let k = 0; k < 3; k++) lin[i * 4 + k] = S2L[px.data[i * 4 + k]] * a; lin[i * 4 + 3] = a; }
+  const rgbLin = new Float32Array(W * W * 3); // plain average as the fallback for empty texels
+  for (let i = 0; i < W * W; i++) for (let k = 0; k < 3; k++) rgbLin[i * 3 + k] = S2L[px.data[i * 4 + k]];
+  let w = W, plain = rgbLin;
+  const stats = [];
+  while (w > 1) {
+    const n = w >> 1, nl = new Float32Array(n * n * 4), np = new Float32Array(n * n * 3);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const o = (y * n + x);
+      for (const [dy, dx] of [[0, 0], [0, 1], [1, 0], [1, 1]]) {
+        const s = (2 * y + dy) * w + 2 * x + dx;
+        for (let k = 0; k < 4; k++) nl[o * 4 + k] += lin[s * 4 + k] * 0.25;
+        for (let k = 0; k < 3; k++) np[o * 3 + k] += plain[s * 3 + k] * 0.25;
+      }
+    }
+    lin = nl; plain = np; w = n;
+    const data = new Uint8Array(n * n * 4);
+    for (let i = 0; i < n * n; i++) {
+      const a = lin[i * 4 + 3];
+      for (let k = 0; k < 3; k++) data[i * 4 + k] = L2S(a > 1e-4 ? lin[i * 4 + k] / a : plain[i * 3 + k]);
+    }
+    // Alpha: scale per cell so coverage at the 0.5 test matches mip 0.
+    const cells = n >= grid ? grid : 1, c = n / cells;
+    let before = 0, after = 0, want = 0;
+    for (let cy = 0; cy < cells; cy++) for (let cx = 0; cx < cells; cx++) {
+      const idx = [];
+      for (let y = cy * c; y < (cy + 1) * c; y++) for (let x = cx * c; x < (cx + 1) * c; x++) idx.push(y * n + x);
+      const al = idx.map((i) => lin[i * 4 + 3]), m = idx.length;
+      const k = Math.round(target[cells][cy * cells + cx] * m);
+      const count = (s) => al.reduce((t, v) => t + (Math.min(255, Math.round(v * s * 255)) >= 128 ? 1 : 0), 0);
+      // count(s) is monotone in s: bisect for the scale whose count is closest to k.
+      let lo = 0, hi = 64, best = 1, bestErr = Math.abs(count(1) - k);
+      for (let it = 0; it < 40 && bestErr; it++) {
+        const mid = (lo + hi) / 2, cm = count(mid), e = Math.abs(cm - k);
+        if (e < bestErr || (e === bestErr && Math.abs(mid - 1) < Math.abs(best - 1))) { best = mid; bestErr = e; }
+        if (cm < k) lo = mid; else hi = mid;
+      }
+      before += count(1); after += count(best); want += k;
+      for (const i of idx) data[i * 4 + 3] = Math.min(255, Math.round(lin[i * 4 + 3] * best * 255));
+    }
+    stats.push({ size: n, want: want / (n * n), unscaled: before / (n * n), scaled: after / (n * n) });
+    out.push({ width: n, height: n, data });
+  }
+  return { levels: out, stats };
 }
 
 /** Horizontal atlas of K images, each tile tw x th. */
@@ -158,7 +277,9 @@ async function impostor(name, meta, v) {
   const depth = depthFromAlpha(alpha, v.impN, meta.impostor.grid);
   for (let i = 0; i < alpha.length; i++) N.data[i * 4 + 3] = depth[i];
   const fa = `${OUT}/${name}_imp_albedo${v.suffix}.ktx2`, fn = `${OUT}/${name}_imp_normal${v.suffix}.ktx2`;
-  writeFileSync(fa, await ktx2(A, 'color', true));
+  const mips = coverageMips(A, meta.impostor.grid);
+  if (process.env.COVERAGE_LOG) console.log(name, v.suffix || 'desktop', 'coverage per mip', JSON.stringify(mips.stats.map((s) => [s.size, +s.want.toFixed(4), +s.unscaled.toFixed(4), +s.scaled.toFixed(4)])));
+  writeFileSync(fa, await ktx2ColorMips(mips.levels, true));
   writeFileSync(fn, await ktx2(N, 'data', true));
   return statSync(fa).size + statSync(fn).size;
 }
@@ -250,12 +371,19 @@ for (const name of names) {
   const t0 = Date.now();
   const meta = JSON.parse(readFileSync(`${SRC}/${name}/${name}.json`, 'utf8'));
   const [bx, by, bz] = meta.impostor.center; // Blender z-up -> three y-up: (x, z, -y)
+  const prev = manifest[name];
+  if (IMPOSTOR_ONLY && !prev) throw new Error(`IMPOSTOR_ONLY: ${name} has no trees.json entry to keep its glb numbers from`);
   const entry = {
-    height: meta.height_m,
+    height: IMPOSTOR_ONLY ? prev.height : meta.height_m,
     impostor: { grid: meta.impostor.grid, radius: meta.impostor.radius_m, center: [bx, bz, -by] },
-    bytes: {}, tris: {},
+    bytes: {}, tris: IMPOSTOR_ONLY ? prev.tris : {},
   };
   for (const [vk, v] of Object.entries(VARIANTS)) {
+    if (IMPOSTOR_ONLY) {
+      const glb = prev.bytes[vk].glb, ib = await impostor(name, meta, v);
+      entry.bytes[vk] = { glb, impostor: ib, total: glb + ib };
+      continue;
+    }
     const m = await model(name, v);
     const ib = await impostor(name, meta, v);
     entry.bytes[vk] = { glb: m.bytes, impostor: ib, total: m.bytes + ib };

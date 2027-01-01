@@ -401,7 +401,7 @@ function makeModel(name: string, cap: number): Model {
   const uC: U = { uTint: uW['uTint']!, uHeight: uW['uHeight']!, uBranch: uW['uBranch']!, uCrown: uW['uCrown']!, uTexSize: { value: 2048 }, uMipScale: { value: 0.25 }, uThick: { value: 0.55 }, uSunI: { value: SKY.sunIrradiance } };
   const uI: U = {
     uTint: uW['uTint']!, uImpAlbedo: { value: pixel(255, 255, 255, true) }, uImpNormal: { value: pixel(128, 128, 255, false) }, uImpCenter: { value: new Vector3(0, 5, 0) }, uImpRadius: { value: 6 }, uImpGrid: { value: 8 },
-    uImpShade: { value: 0.55 }, uImpRound: { value: 0.35 }, uImpLift: { value: 3 }, uTexSize: { value: 1024 }, uMipScale: { value: 0.25 }, uThick: { value: 0.4 }, uSunI: { value: SKY.sunIrradiance },
+    uImpShade: { value: 0.55 }, uImpRound: { value: 0.35 }, uImpLift: { value: 3 }, uTexSize: { value: 1024 }, uMipScale: { value: 0 } /* coverage is baked into the impostor mips */, uThick: { value: 0.4 }, uSunI: { value: SKY.sunIrradiance },
   };
   const woodMat = new MeshStandardMaterial({ map: pixel(255, 255, 255, true), normalMap: pixel(128, 128, 255, false), roughness: 0.9, metalness: 0 });
   const cardMat = new MeshStandardMaterial({ map: pixel(255, 255, 255, true), normalMap: pixel(128, 128, 255, false), roughness: 0.75, metalness: 0, side: DoubleSide, alphaTest: 0.5, alphaToCoverage: A2C });
@@ -533,7 +533,7 @@ export function buildTrees(tier: keyof typeof TREE_TIERS) {
   const H0 = 1, H1 = 2;
   // Main-pass triangle budgets for LOD0 and LOD1: in a dense stand the LOD radii shrink
   // (nearest trees keep the detail) rather than the frame blowing through the scene budget.
-  let B0 = mobile ? 40e3 : 80e3, B1 = mobile ? 45e3 : 110e3;
+  let B0 = mobile ? 32e3 : 80e3, B1 = mobile ? 30e3 : 90e3;
   const HB = 128, hist0 = new Float32Array(HB), hist1 = new Float32Array(HB);
   let nearE = near, midE = mid;
   // Per tree: instance matrix (16), crown centre in world space (3), aTree (4).
