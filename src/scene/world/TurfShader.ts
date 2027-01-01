@@ -12,33 +12,79 @@
  * grass blades (at their roots) call the same function, so they agree.
  */
 import { YD } from '../../data/hole';
-import { BUNKERS, CL, FWD_TEE, GREEN, PATH, TEE } from './Terrain';
+import { BANDS, CL, course } from './Terrain';
 import means from './turf/means.json';
 
 const f = (n: number) => (Number.isInteger(n) ? `${n}.0` : `${n}`);
-const rad = (deg = 0) => ((deg * Math.PI) / 180).toFixed(5);
 /** sRGB hex to a linear GLSL vec3. */
 export function lin(hex: string) {
   const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return `vec3(${v.map((c) => c.toFixed(4)).join(', ')})`;
 }
 
-/** Built on first use: Terrain.ts and this module import each other. */
-export const turfGLSL = () => /* glsl */ `
-#define YD ${YD}
-const vec3 CLN[${CL.length}] = vec3[${CL.length}](${CL.map(([x, d, w]) => `vec3(${f(x)}, ${f(d)}, ${f(w)})`).join(', ')});
-const vec4 BK[${BUNKERS.length}] = vec4[${BUNKERS.length}](${BUNKERS.map((b) => `vec4(${f(b.x)}, ${f(b.d)}, ${f(b.rx)}, ${f(b.rd)})`).join(', ')});
-const float BKR[${BUNKERS.length}] = float[${BUNKERS.length}](${BUNKERS.map((b) => rad(b.rot)).join(', ')});
-const vec2 PT[${PATH.length}] = vec2[${PATH.length}](${PATH.map(([x, d]) => `vec2(${f(x)}, ${f(d)})`).join(', ')});
-
-float ellR(vec2 p, vec4 e, float r) {
-  vec2 q = p - e.xy;
-  float u = q.x * cos(r) - q.y * sin(r);
-  float v = q.x * sin(r) + q.y * cos(r);
-  return length(vec2(u / e.z, v / e.w));
+/**
+ * The traced outlines (dense spline polylines, metres) as GLSL constants, cut
+ * into chunks of 16 segments with bounding boxes. sdChunks() skips a chunk when
+ * it can neither be nearer than the distance wanted nor cross the +x ray used
+ * for the inside test, so a fragment touches only the few chunks near it.
+ */
+function shapes() {
+  type P2 = readonly [number, number];
+  const verts: P2[] = [];
+  const chunks: { bb: [number, number, number, number]; s: number; e: number }[] = [];
+  const add = (list: ReadonlyArray<ReadonlyArray<P2>>, closed: boolean): [number, number] => {
+    const c0 = chunks.length;
+    for (const P of list) {
+      if (P.length < 2) continue;
+      const pts = closed ? [...P, P[0]!] : [...P];
+      const base = verts.length;
+      verts.push(...pts);
+      for (let i = 0; i < pts.length - 1; i += 16) {
+        const e = Math.min(i + 16, pts.length - 1);
+        const seg = pts.slice(i, e + 1);
+        const xs = seg.map((q) => q[0]), zs = seg.map((q) => q[1]);
+        chunks.push({ bb: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)], s: base + i, e: base + e });
+      }
+    }
+    return [c0, chunks.length];
+  };
+  const O = course.outlines;
+  const r = { fair: add([O.fairway], true), green: add([O.green], true), sand: add(O.bunkers, true), tee: add(O.tees, true), path: add(O.paths, false) };
+  const v2 = (q: P2) => `vec2(${q[0].toFixed(2)}, ${q[1].toFixed(2)})`;
+  const glsl = `
+const vec2 PV[${verts.length}] = vec2[${verts.length}](${verts.map(v2).join(', ')});
+const vec4 CKB[${chunks.length}] = vec4[${chunks.length}](${chunks.map((c) => `vec4(${c.bb.map((v) => v.toFixed(2)).join(', ')})`).join(', ')});
+const ivec2 CKR[${chunks.length}] = ivec2[${chunks.length}](${chunks.map((c) => `ivec2(${c.s}, ${c.e})`).join(', ')});
+// Signed distance (m, negative inside) to the shapes in chunks [c0, c1), clamped to +-cut.
+float sdChunks(vec2 p, int c0, int c1, bool closed, float cut) {
+  float best = cut; bool inside = false;
+  for (int c = c0; c < c1; c++) {
+    vec4 bb = CKB[c];
+    vec2 q = max(max(bb.xy - p, p - bb.zw), 0.0);
+    bool nd = dot(q, q) < best * best;
+    bool nc = closed && p.y >= bb.y && p.y <= bb.w && p.x <= bb.z;
+    if (!nd && !nc) continue;
+    ivec2 rg = CKR[c];
+    for (int i = rg.x; i < rg.y; i++) {
+      vec2 a = PV[i], b = PV[i + 1], e = b - a;
+      if (nd) best = min(best, length(p - a - e * clamp(dot(p - a, e) / dot(e, e), 0.0, 1.0)));
+      if (nc && ((a.y > p.y) != (b.y > p.y)) && p.x < a.x + (p.y - a.y) * e.x / e.y) inside = !inside;
+    }
+  }
+  return inside ? -best : best;
 }
-float rectD(vec2 p, vec4 r) { vec2 e = max(max(r.xz - p, p - r.yw), 0.0); return length(e); }
-float band(float v, float a, float b, float s) { return smoothstep(a - s, a + s, v) * (1.0 - smoothstep(b - s, b + s, v)); }
+`;
+  const call = (k: keyof typeof r, closed: boolean, cut: number) => `sdChunks(p, ${r[k][0]}, ${r[k][1]}, ${closed}, ${f(cut)})`;
+  return { glsl, call };
+}
+
+/** Built on first use: Terrain.ts and this module import each other. */
+export const turfGLSL = () => {
+  const S = shapes();
+  return /* glsl */ `
+#define YD ${YD}
+const vec3 CLN[${CL.length}] = vec3[${CL.length}](${CL.map(([x, d, w]) => `vec3(${x.toFixed(2)}, ${d.toFixed(2)}, ${w.toFixed(2)})`).join(', ')});
+${S.glsl}
 
 struct Turf {
   vec3 albedo; float bladeH; float rough; float sand; float green; float mown; float stripe; vec2 lean; float forest; float lip;
@@ -50,42 +96,39 @@ struct Turf {
 void lay(inout Turf o, vec4 a, vec4 b, float t) { o.wA = o.wA * (1.0 - t) + a * t; o.wB = o.wB * (1.0 - t) + b * t; }
 
 Turf turf(vec3 w) {
-  vec2 p = vec2(w.x, -w.z) / YD;
+  vec2 p = w.xz;                       // metres, for the traced outlines
+  vec2 py = vec2(w.x, -w.z) / YD;      // plan yards, for the centreline
   float j = wNoise(w.xz * 0.8) - 0.5;
   float j2 = wNoise(w.xz * 3.1 + 7.0) - 0.5;
 
-  // Fairway polyline: distance, half-width, arc length, tangent.
+  // Centreline (yards): distance, half-width, arc length, tangent. Mow stripes and the rough's reach.
   float dist = 1e9, hw = 15.0, arc = 0.0, acc = 0.0; vec2 tang = vec2(0.0, 1.0);
   for (int i = 0; i < ${CL.length - 1}; i++) {
     vec3 a = CLN[i], b = CLN[i + 1];
     vec2 e = b.xy - a.xy; float len = length(e);
-    float t = clamp(dot(p - a.xy, e) / (len * len), 0.0, 1.0);
-    float dd = length(p - (a.xy + e * t));
+    float t = clamp(dot(py - a.xy, e) / (len * len), 0.0, 1.0);
+    float dd = length(py - (a.xy + e * t));
     if (dd < dist) { dist = dd; hw = mix(a.z, b.z, t); arc = acc + len * t; tang = e / len; }
     acc += len;
   }
-  float pathD = 1e9;
-  for (int i = 0; i < ${PATH.length - 1}; i++) {
-    vec2 a = PT[i], e = PT[i + 1] - a;
-    float t = clamp(dot(p - a, e) / dot(e, e), 0.0, 1.0);
-    pathD = min(pathD, length(p - (a + e * t)));
-  }
-  float sandR = 9.0;
-  for (int i = 0; i < ${BUNKERS.length}; i++) sandR = min(sandR, ellR(p, BK[i], BKR[i]));
-  float gR = ellR(p, vec4(${f(GREEN.x)}, ${f(GREEN.d)}, ${f(GREEN.rx)}, ${f(GREEN.rd)}), ${rad(GREEN.rot)});
+  float fD = ${S.call('fair', true, 8)};
+  float gD = ${S.call('green', true, 8)};
+  float sD = ${S.call('sand', true, 2.5)};
+  float tD = ${S.call('tee', true, 2)};
+  float pD = ${S.call('path', false, 3)};
 
-  float d = p.y;
-  float teeD = min(rectD(p, vec4(${f(TEE.x0)}, ${f(TEE.x1)}, ${f(TEE.d0)}, ${f(TEE.d1)})), rectD(p, vec4(${f(FWD_TEE.x0)}, ${f(FWD_TEE.x1)}, ${f(FWD_TEE.d0)}, ${f(FWD_TEE.d1)})));
-  float tee = 1.0 - smoothstep(0.0, 0.5, teeD);
-  float rough = max(1.0 - smoothstep(hw + 28.0, hw + 40.0, dist + j * 8.0), max(1.0 - smoothstep(2.4, 2.9, gR + j * 0.2), band(d, -22.0, 70.0, 6.0) * (1.0 - smoothstep(36.0, 44.0, abs(p.x + 10.0) + j * 6.0))));
-  float cut = max(band(d, 55.0, 290.0, 2.0) * (1.0 - smoothstep(hw + 3.3, hw + 3.7, dist + j * 0.35)), 1.0 - smoothstep(1.46, 1.54, gR));
-  float fair = band(d, 60.0, 285.0, 2.5) * (1.0 - smoothstep(hw - 0.12, hw + 0.12, dist + j * 0.25));
-  float fringe = 1.0 - smoothstep(1.17, 1.19, gR);
-  float green = 1.0 - smoothstep(0.995, 1.005, gR);
-  float path = 1.0 - smoothstep(1.15, 1.35, pathD);
-  float sr = sandR + j2 * 0.012;
-  float sand = 1.0 - smoothstep(0.988, 1.0, sr);
-  float lip = smoothstep(0.98, 1.0, sr) * (1.0 - smoothstep(1.0, 1.05, sr));
+  // Rough: the corridor (centreline, green surrounds, around the tee), a ragged line into the trees.
+  float corr = min(min((dist - hw) * YD, gD - 8.0), length(p) - 25.0);
+  float tee = 1.0 - smoothstep(-0.05, 0.05, tD + j2 * 0.14 + j * 0.06); // mown edge against the rough, not a ruler line
+  float rough = 1.0 - smoothstep(${f(BANDS.rough)} - 6.0, ${f(BANDS.rough)} + 6.0, corr + j * 8.0);
+  float cut = max(1.0 - smoothstep(${f(BANDS.cut)} - 0.2, ${f(BANDS.cut)} + 0.2, fD + j * 0.3), 1.0 - smoothstep(${f(BANDS.greenCut)} - 0.1, ${f(BANDS.greenCut)} + 0.1, gD + j * 0.2));
+  float fair = 1.0 - smoothstep(-0.1, 0.1, fD + j * 0.22);
+  float fringe = 1.0 - smoothstep(${f(BANDS.fringe)} - 0.02, ${f(BANDS.fringe)} + 0.02, gD);
+  float green = 1.0 - smoothstep(-0.03, 0.03, gD);
+  float path = 1.0 - smoothstep(${f(BANDS.path)} - 0.12, ${f(BANDS.path)} + 0.12, pD);
+  float sr = sD + j2 * 0.08;
+  float sand = 1.0 - smoothstep(-0.08, 0.0, sr);
+  float lip = smoothstep(-0.12, 0.0, sr) * (1.0 - smoothstep(0.0, 0.32, sr));
 
   // Large-scale mottling, so no surface is one flat colour.
   float m1 = wNoise(w.xz * 0.045), m2 = wNoise(w.xz * 0.21 + 3.0), m3 = wNoise(w.xz * 1.3 + 11.0);
@@ -148,6 +191,7 @@ Turf turf(vec3 w) {
   return o;
 }
 `;
+};
 
 // ---------- photographic layers ----------
 // Index = slot in the texture arrays (build-textures.mjs order); slot 7 (path) reads the sand set.

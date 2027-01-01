@@ -20,112 +20,76 @@
  * never reassigned.
  */
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, DataTexture, DoubleSide, DynamicDrawUsage, Group,
+  BoxGeometry, BufferAttribute, BufferGeometry, DataTexture, DoubleSide, DynamicDrawUsage, Group,
   InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshDepthMaterial, MeshStandardMaterial, Object3D,
-  PlaneGeometry, Quaternion, Sphere, SRGBColorSpace, Vector3, Vector4, type Camera, type OrthographicCamera, type WebGLRenderer,
+  PlaneGeometry, Quaternion, Shape, ExtrudeGeometry, Sphere, SRGBColorSpace, Vector3, Vector4, type Camera, type OrthographicCamera, type WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { YD } from '../../data/hole';
-import { corridorDistance, heightAt, surfaceAt } from './Terrain';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { course, heightAt } from './Terrain';
 import { airPatch, SKY, type ShaderLike } from './Atmosphere';
 import { WIND_GLSL, windUniforms } from './Wind';
-import { noise2, rng } from './noise';
 
 type Kind = 'broad' | 'conifer';
-export interface Spot { x: number; d: number; s: number; kind: Kind }
 
 // ---------- placement ----------
-const clubhouse = (x: number, d: number) => x > 18 && x < 50 && d > 10 && d < 45;
-const hedge = (x: number, d: number) => d > 322 && d < 334 && x > -14 && x < 49;
-const house = (x: number, d: number) => x > -20 && x < 20 && d > 335 && d < 365;
-
-/** Clump seeds (yards): hardwoods left and behind, conifers right, clumps along the fairway. */
-export function spots(limit: number): Spot[] {
-  const out: Spot[] = [];
-  const r = rng(7);
-  [[-36, 32], [-44, 55], [-47, 78]].forEach(([x, d]) => out.push({ x: x!, d: d!, s: 0.9, kind: 'broad' }));
-  out.push({ x: -77, d: 137, s: 1.45, kind: 'broad' }); // biggest crown on the hole
-  for (let i = 0; i < 9; i++) out.push({ x: -10 + (i % 2) * 8 + (i % 3), d: 108 + i * 9.5, s: 0.95 + (i % 3) * 0.08, kind: 'conifer' });
-  for (let i = 0; i < 12; i++) {
-    const a = i * 2.4;
-    out.push({ x: 24 + Math.cos(a) * (3 + i * 0.9), d: 241 + Math.sin(a) * (3 + i * 0.9), s: 1.05 + (i % 4) * 0.07, kind: 'conifer' });
-  }
-  let tries = 0;
-  while (out.length < limit && tries++ < 40000) {
-    const x = -200 + r() * 290, d = -40 + r() * 460;
-    const cd = corridorDistance(x, d);
-    if (cd < 10 || cd > 150) continue;
-    if (surfaceAt(x, d) !== 'forest') continue;
-    if (clubhouse(x, d) || hedge(x, d) || house(x, d)) continue;
-    const right = x > -30 + d * 0.05;
-    out.push({ x, d, s: 0.75 + r() * 0.5, kind: right ? (r() < 0.78 ? 'conifer' : 'broad') : r() < 0.2 ? 'conifer' : 'broad' });
-  }
-  return out;
-}
-
+/**
+ * One tree per lidar-detected tree (public/course/course.json, built by
+ * tools/course_build.py from the 2024 USGS 3DEP scan): measured position,
+ * height and crown radius. The list is ordered nearest the line of play
+ * first, so a tier's cap keeps the trees that are seen. Trees standing on a
+ * playing surface, a path or a building footprint were dropped at build time.
+ * Kind: conifer where the canopy is narrow for its height (crown radius under
+ * 0.2 x height) or inside the right of the dogleg; broadleaf elsewhere.
+ */
 export const TREE_TIERS = { high: { count: 720, near: 40 }, medium: { count: 560, near: 40 }, low: { count: 520, near: 30 } } as const;
 
 /**
- * The scans, with the height each is shown at. The broadleaf scans are small
- * trees (2.6-5 m); they stand in for 7-10 m hardwoods. `lift` = crown base as a
- * fraction of height (higher = taller clear trunk), preferred at the fairway edge.
+ * The scans. `r` = crown radius (m) at the scan's native height (from the LOD0
+ * card bounds), so r / height is the crown shape a model brings. Every tree is
+ * scaled uniformly to its measured height (the shaders assume uniform scale);
+ * among the conifers, the model whose crown shape is nearest the measured one
+ * is preferred. tree_small_02 is the only hardwood scan: a 4.4 m tree stretched
+ * to the measured hardwood heights. `h`, `lift`: nominal height and crown base.
  */
-const MODELS: ReadonlyArray<{ name: string; kind: Kind; h: number; lift: number }> = [
-  { name: 'tree_small_02', kind: 'broad', h: 8.5, lift: 0.3 },
-  { name: 'fir_a', kind: 'conifer', h: 17, lift: 0.25 },
-  { name: 'fir_b', kind: 'conifer', h: 15, lift: 0.2 },
-  { name: 'fir_c', kind: 'conifer', h: 14, lift: 0.2 },
-  { name: 'pine_a', kind: 'conifer', h: 16, lift: 0.45 },
+const MODELS: ReadonlyArray<{ name: string; kind: Kind; h: number; lift: number; r: number }> = [
+  { name: 'tree_small_02', kind: 'broad', h: 4.42, lift: 0.3, r: 1.82 },
+  { name: 'fir_a', kind: 'conifer', h: 18.5, lift: 0.25, r: 3.37 },
+  { name: 'fir_b', kind: 'conifer', h: 13.54, lift: 0.2, r: 3.01 },
+  { name: 'fir_c', kind: 'conifer', h: 14.19, lift: 0.2, r: 3.15 },
+  { name: 'pine_a', kind: 'conifer', h: 20, lift: 0.45, r: 4.1 },
 ];
 /** Native scan heights (m), from trees.json; filled before layout() runs. */
 const heightOf: number[] = MODELS.map((m) => m.h);
 
 interface Placed { model: number; x: number; y: number; z: number; yaw: number; scale: number; hue: number; val: number; sink: number }
 
-/**
- * Seeds -> clumps. Near the fairway: singles and pairs with tall clear trunks
- * (high-crowned models, scaled up), on a noise mask so there are gaps of sky.
- * Behind (corridor > 45 yd): clumps of 3-6, a continuous mass.
- */
+const hash = (x: number, z: number, k: number) => {
+  const v = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+/** The scanned trees, capped at `limit` (nearest the line of play first). */
 function layout(limit: number, avail: number[]): Placed[] {
   const out: Placed[] = [];
-  const r = rng(11);
   const broad = avail.filter((i) => MODELS[i]!.kind === 'broad'), con = avail.filter((i) => MODELS[i]!.kind === 'conifer');
   if (!broad.length && !con.length) return out;
-  const pick = (k: Kind, near: boolean) => {
+  for (const [x, z, h, cr, conifer] of course.trees) {
+    if (out.length >= limit) break;
+    const k: Kind = conifer ? 'conifer' : 'broad';
     const own = k === 'broad' ? broad : con;
     const pool = own.length ? own : k === 'broad' ? con : broad;
-    const a = pool[Math.floor(r() * pool.length)]!;
-    if (!near || k === 'conifer') return a;
-    const b = pool[Math.floor(r() * pool.length)]!; // prefer the higher crowns at the fairway edge
-    return MODELS[a]!.lift >= MODELS[b]!.lift ? a : b;
-  };
-  const okAt = (x: number, d: number) => corridorDistance(x, d) >= 9 && !clubhouse(x, d) && !hedge(x, d) && !house(x, d);
-  for (const s of spots(Math.ceil(limit / 2.2))) {
-    if (out.length >= limit) break;
-    const cd = corridorDistance(s.x, s.d);
-    const near = cd < 28, behind = cd > 45;
-    if (near && out.length > 24 && noise2(s.x * 0.035 + 3.1, s.d * 0.035) < 0.42) continue; // gaps of sky
-    const n = near ? 1 + Math.floor(r() * 2) : behind ? 3 + Math.floor(r() * 4) : 2 + Math.floor(r() * 3);
-    const main = pick(s.kind, near);
-    for (let k = 0; k < n && out.length < limit; k++) {
-      const m = k === 0 || r() < 0.6 ? main : pick(s.kind, near);
-      const M = MODELS[m]!;
-      const spread = (M.kind === 'broad' ? 5.5 : 3.2) / YD;
-      const a = r() * Math.PI * 2, rad = k === 0 ? 0 : spread * (0.7 + r() * 0.8) * Math.sqrt(k);
-      const x = s.x + Math.cos(a) * rad, d = s.d + Math.sin(a) * rad;
-      if (k > 0 && !okAt(x, d)) continue;
-      const xm = x * YD, zm = -d * YD;
-      const con = M.kind === 'conifer';
-      const scale = (M.h / heightOf[m]!) * s.s * (near && !con ? 1.12 : 1) * (0.85 + r() * 0.3);
-      // The fir scans are forest-grown, bare to 40-60% of their height. Off the fairway
-      // edge they stand deeper in the ground, so the mass behind is crowns, not poles.
-      const sink = con ? (near ? r() * 0.1 : behind ? 0.18 + r() * 0.2 : 0.08 + r() * 0.18) : 0;
-      const H = heightOf[m]! * scale;
-      out.push({ model: m, x: xm, y: heightAt(xm, zm) - 0.12 * scale - sink * H, z: zm, yaw: r() * Math.PI * 2, scale, hue: (r() - 0.5) * 0.1, val: 0.9 + r() * 0.2, sink });
-    }
+    // Nearest crown shape, with a random nudge so a stand mixes models.
+    const want = cr / Math.max(h, 1);
+    let m = pool[0]!, best = Infinity;
+    pool.forEach((i, n) => {
+      const e = Math.abs(MODELS[i]!.r / heightOf[i]! - want) + hash(x, z, n) * 0.06;
+      if (e < best) { best = e; m = i; }
+    });
+    const scale = h / heightOf[m]!;
+    out.push({ model: m, x, y: heightAt(x, z) - 0.12 * scale, z, yaw: hash(x, z, 7) * Math.PI * 2, scale, hue: (hash(x, z, 9) - 0.5) * 0.1, val: 0.9 + hash(x, z, 11) * 0.2, sink: 0 });
   }
   return out;
 }
@@ -736,28 +700,64 @@ export function buildTrees(tier: keyof typeof TREE_TIERS) {
   };
 }
 
-/** Clubhouse gable and the white house: silhouettes only (not organic, kept). */
+/**
+ * Every building the scan finds inside the modelled square (the clubhouse
+ * beside the tee, the house behind the green, the houses along the road):
+ * simple massing from the lidar footprint and roof heights. A rectangular
+ * footprint gets walls to the eave, a gable roof along its long side and a
+ * chimney; an irregular one (the clubhouse) is a set of blocks, each with its
+ * own measured height, pitched where the roof rises more than a storey's
+ * fraction above the eave. Merged into three meshes.
+ */
 function buildings() {
   const g = new Group();
-  const at = (o: Object3D, x: number, d: number, lift = 0) => {
-    const xm = x * YD, zm = -d * YD;
-    o.position.set(xm, heightAt(xm, zm) + lift, zm);
-    g.add(o);
-    return o;
+  const walls: BufferGeometry[] = [], roofs: BufferGeometry[] = [], brick: BufferGeometry[] = [];
+  /** Gable prism: ridge along local x, length L, span W, rise r, base at y = 0, with eaves overhang. */
+  const gable = (L: number, W: number, r: number) => {
+    const o = 0.4, sh = new Shape();
+    sh.moveTo(-W / 2 - o, -0.15); sh.lineTo(W / 2 + o, -0.15); sh.lineTo(0, r); sh.closePath();
+    return new ExtrudeGeometry(sh, { depth: L + 2 * o, bevelEnabled: false }).translate(0, 0, -L / 2 - o).rotateY(Math.PI / 2);
   };
-  const wall = new MeshStandardMaterial({ color: '#d9d4c8', roughness: 0.9 });
-  const roof = new MeshStandardMaterial({ color: '#6e7276', roughness: 0.8 });
-  const gable = (w: number, dd: number, h: number) => {
-    const o = new Group();
-    const body = new Mesh(new BoxGeometry(w, h, dd), wall);
-    body.position.y = h / 2;
-    const rf = new Mesh(new CylinderGeometry(0.01, w * 0.62, h * 0.55, 4, 1).rotateY(Math.PI / 4).scale(1, 1, dd / w), roof);
-    rf.position.y = h + h * 0.27;
-    body.castShadow = rf.castShadow = true;
-    o.add(body, rf);
-    return o;
+  /** One block: walls to `eave`, then a gable up to `top` if it rises enough, else flat at `top`. */
+  const block = (M: Matrix4, cx: number, cz: number, w: number, d: number, eave: number, top: number, chimney: boolean) => {
+    const L = Math.max(w, d), S = Math.min(w, d);
+    const R = new Matrix4().makeRotationY(w >= d ? 0 : Math.PI / 2).setPosition(cx, 0, cz).premultiply(M);
+    const pitched = top - eave > 1.2;
+    const wh = pitched ? eave : top;
+    walls.push(new BoxGeometry(L, wh + 0.6, S).translate(0, (wh + 0.6) / 2 - 0.6, 0).applyMatrix4(R));
+    if (pitched) {
+      const rise = Math.min(top - eave, S * 0.6);
+      roofs.push(gable(L, S, rise).translate(0, wh, 0).applyMatrix4(R));
+      if (chimney) brick.push(new BoxGeometry(0.7, rise + 1.3, 0.9).translate(L * 0.32, wh + (rise + 1.3) / 2, S * 0.18).applyMatrix4(R));
+    } else {
+      roofs.push(new BoxGeometry(L + 0.2, 0.25, S + 0.2).translate(0, wh + 0.1, 0).applyMatrix4(R));
+    }
   };
-  at(gable(16, 12, 7), 36, 30).rotation.y = 0.3;
-  at(gable(11, 9, 6.5), 2, 352).rotation.y = -0.1;
+  for (const b of course.buildings) {
+    const y = Math.min(b.ground, heightAt(b.x, b.z));
+    const M = new Matrix4().makeRotationY(-b.rot).setPosition(b.x, y, b.z);
+    const eave = Math.max(2.6, b.eave);
+    if (!b.blocks) { block(M, 0, 0, b.w, b.d, eave, b.ridge, true); continue; }
+    // Blocks are in world (x, z) at the building's rotation.
+    let big = 0;
+    b.blocks.forEach((k, i) => { if (k[2] * k[3] > b.blocks![big]![2] * b.blocks![big]![3]) big = i; });
+    b.blocks.forEach(([x, z, w, d, h], i) => {
+      const R = new Matrix4().makeRotationY(-b.rot).setPosition(x, y, z);
+      block(R, 0, 0, w, d, Math.min(eave, h), h, b.area < 400 && i === big);
+    });
+  }
+  if (!walls.length) return g;
+  const mats = [
+    new MeshStandardMaterial({ color: '#cbc4b3', roughness: 0.9 }), // painted siding, off-white
+    new MeshStandardMaterial({ color: '#4a4d50', roughness: 0.75 }), // asphalt shingle
+    new MeshStandardMaterial({ color: '#7a5646', roughness: 0.9 }), // brick
+  ];
+  ([walls, roofs, brick] as const).forEach((list, i) => {
+    if (!list.length) return;
+    const m = new Mesh(mergeGeometries(list.map((q) => (q.index ? q.toNonIndexed() : q))), mats[i]);
+    m.castShadow = m.receiveShadow = true;
+    m.name = 'buildings';
+    g.add(m);
+  });
   return g;
 }

@@ -13,7 +13,7 @@ import { YD } from '../data/hole';
 import { bag } from '../data/bag';
 import { teeShots, pitch, type TeeKey } from '../data/shots';
 import { simulate, type Shot } from './physics/ballFlight';
-import { buildTerrain, heightAt, surfaceAt, type Surface } from './world/Terrain';
+import { buildTerrain, course, heightAt, surfaceAt, type Surface } from './world/Terrain';
 import { buildTrees } from './world/Trees';
 import { airAll, buildAtmosphere } from './world/Atmosphere';
 import { buildGrass } from './world/Grass';
@@ -36,6 +36,29 @@ type View = 'play' | 'look' | 'map';
 const BALL_R = 0.02135;
 const fovFor = (mm: number) => MathUtils.radToDeg(2 * Math.atan(12 / mm));
 const yd = (m: number) => m / YD;
+/**
+ * A sign stands in the rough or first cut beside the play, never on a green,
+ * tee, bunker, path or fairway: the nearest such spot (yards) to the one asked
+ * for, with a 2.5 yd clear ring so the post is not on an edge.
+ */
+function signSpot(x: number, d: number): [number, number] {
+  const okAt = (px: number, pd: number) => {
+    const s = surfaceAt(px, pd);
+    return s === 'rough' || s === 'cut';
+  };
+  const clear = (px: number, pd: number) => {
+    if (!okAt(px, pd)) return false;
+    for (let k = 0; k < 8; k++) if (!okAt(px + 2.5 * Math.cos(k * 0.785), pd + 2.5 * Math.sin(k * 0.785))) return false;
+    return true;
+  };
+  for (let r = 0; r < 40; r += 1) {
+    for (let k = 0, n = Math.max(1, Math.round(r * 6)); k < n; k++) {
+      const a = (k / n) * Math.PI * 2, px = x + r * Math.cos(a), pd = d + r * Math.sin(a);
+      if (clear(px, pd)) return [px, pd];
+    }
+  }
+  return [x, d];
+}
 
 interface Track { t: number[]; p: Vector3[]; flightEnd: number }
 
@@ -157,11 +180,12 @@ export class Game {
     this.flag.group.traverse((o) => this.interactive.push(o));
 
     for (const p of data.projects) {
-      const s = buildSign(p.target.x + 5, p.target.d - 3, p.title, `${Math.round(Math.hypot(p.target.x, p.target.d))} yd · project`, `/projects/${p.slug}`);
+      const [sx, sd] = signSpot(p.target.x + 5, p.target.d - 3);
+      const s = buildSign(sx, sd, p.title, `${Math.round(Math.hypot(p.target.x, p.target.d))} yd · project`, `/projects/${p.slug}`);
       this.scene.add(s);
       s.traverse((o) => this.interactive.push(o));
     }
-    const card = buildSign(-46, 252, 'The card so far', 'Experience', '/experience');
+    const card = buildSign(...signSpot(-44, 238), 'The card so far', 'Experience', '/experience');
     this.scene.add(card);
     card.traverse((o) => this.interactive.push(o));
     data.markers.forEach((m, i) => {
@@ -257,7 +281,10 @@ export class Game {
         this.setGoalRest();
       } else {
         const to = rest.clone().sub(pinP).setY(0).normalize();
-        const at = pinP.clone().addScaledVector(to, 11);
+        // 11 m out on the line back to the drive, or nearer if that is off the green.
+        let r = 11;
+        while (r > 3 && surfaceAt(yd(pinP.x + to.x * r), yd(-(pinP.z + to.z * r))) !== 'green') r -= 0.5;
+        const at = pinP.clone().addScaledVector(to, r);
         at.y = heightAt(at.x, at.z) + BALL_R;
         this.ballPos.copy(at); this.ball.position.copy(at);
         this.strokes = 2; this.phase = 'rest';
@@ -366,8 +393,11 @@ export class Game {
     this.goalFov = fovFor(35);
   }
   private setGoalMap() {
-    // Frame the whole hole, tee to the house beyond the green.
-    const cx = -28, cz = -158, len = 400, wid = 200;
+    // Frame the whole hole (the scanned outlines), tee to the house beyond the green.
+    const O = course.outlines, pts = [...O.tees.flat(), ...O.fairway, ...O.green, ...O.bunkers.flat()];
+    const xs = pts.map((q) => q[0]), zs = pts.map((q) => q[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs) - 90, z1 = Math.max(...zs);
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, len = z1 - z0 + 30, wid = x1 - x0 + 80;
     const fov = fovFor(30);
     const v = Math.tan(MathUtils.degToRad(fov / 2));
     const landscape = this.camera.aspect > 1;

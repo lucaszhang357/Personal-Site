@@ -1,8 +1,10 @@
 /**
  * Yardley Country Club, No. 1. Par 4, dogleg right, 328 yards from the blues.
- * Coordinates in yards, estimated from the aerial (about ±5 yd).
- * Origin is the ball on the back tee. x is right, d is downrange.
- * In Three.js: position = (x * YD, elevation, -d * YD).
+ * Coordinates in yards, from the 2024 USGS 3DEP lidar scan and the traced
+ * outlines (tools/course_build.py, public/course/course.json), about +-1 yd.
+ * Origin is the ball on the back tee (UTM 18N 513843 E, 4453843 N; 40.234909,
+ * -74.837268). d runs along the compass bearing tee -> green minus 3 degrees
+ * (176.57 deg), x is right. In Three.js: position = (x * YD, elevation, -d * YD).
  */
 export const YD = 0.9144;
 
@@ -24,30 +26,26 @@ export interface Feature {
 }
 
 export const features: Feature[] = [
-  { id: 'back-tee', label: 'Back tee, ball', x: 0, d: 0, notes: 'rectangular box, crisp mown edges, about 25 x 30 yd' },
-  { id: 'forward-tee', label: 'Forward tee', x: -5, d: 51, notes: 'small separate box' },
-  { id: 'clubhouse', label: 'Clubhouse gable', x: 33, d: 28, notes: 'right of tee, partial silhouette only, gray roof' },
-  { id: 'trees-left-small', label: 'Small tree cluster, left', x: [-35, -48], d: [29, 80], notes: 'three trees' },
-  { id: 'fairway-start', label: 'Fairway start', x: -31, d: 83, notes: 'rounded front edge' },
-  { id: 'hardwood-left', label: 'Large hardwood, left', x: -77, d: 137, notes: 'biggest crown on the hole' },
-  { id: 'conifers-right', label: 'Conifer run, right', x: [-10, 0], d: [108, 183], notes: 'staggered, guards the inside of the dogleg' },
-  { id: 'fairway-bend', label: 'Fairway bend', x: -57, d: 212, notes: '40 to 50 yd wide here, curving right' },
-  { id: 'corner-bunker-tall', label: 'Corner bunker, tall and narrow', x: -70, d: 252, notes: 'left' },
-  { id: 'corner-bunker-wide', label: 'Corner bunker, flat and wide', x: -55, d: 264, notes: 'left' },
-  { id: 'conifer-stand', label: 'Dense conifer stand, right', x: 24, d: 241, notes: 'tall, dark, drooping boughs' },
-  { id: 'cart-path', label: 'Cart path', x: [8, -20], d: [212, 255], notes: 'thin gray curve on the right' },
-  { id: 'bunker-front-right', label: 'Front-right greenside bunker', x: 13, d: 269, notes: 'brightest sand on the hole' },
-  { id: 'bunker-front-left', label: 'Front-left greenside bunker', x: -3, d: 290, notes: 'the pitch must carry this' },
-  { id: 'green', label: 'Green center', x: 15, d: 294, notes: 'egg-shaped, about 21 wide x 29 deep' },
-  { id: 'bunker-back-1', label: 'Back bunker', x: 20, d: 318, notes: 'partly hidden' },
-  { id: 'bunker-back-2', label: 'Back bunker', x: 33, d: 312, notes: 'partly hidden' },
-  { id: 'hedge', label: 'Clipped hedge behind green', x: [-10, 45], d: 328, notes: 'long, low, dark' },
-  { id: 'white-house', label: 'White house beyond hedge', x: 0, d: 350, notes: 'glimpsed through a willow and burgundy shrubs' },
+  { id: 'back-tee', label: 'Back tee, ball', x: 0, d: 0, notes: 'raised pad, about 26 x 32 yd, beside the clubhouse' },
+  { id: 'forward-tee', label: 'Forward tee', x: -9, d: 54, notes: 'small separate box' },
+  { id: 'clubhouse', label: 'Clubhouse', x: 34, d: 33, notes: 'right of the tee; scan footprint 36 x 39 m, ridge 10 m' },
+  { id: 'fairway-start', label: 'Fairway start', x: -34, d: 83, notes: 'rounded front edge' },
+  { id: 'conifers-right', label: 'Tree line, right', x: [-10, -25], d: [100, 200], notes: 'conifers and cherries between the fairway and the car park' },
+  { id: 'fairway-bend', label: 'Fairway bend', x: -56, d: 215, notes: 'about 35 yd wide here, curving right' },
+  { id: 'hollow-right', label: 'Grass hollow, inside of the bend', x: [-45, -10], d: [205, 255], notes: 'a long swale along the fairway edge, no sand' },
+  { id: 'corner-bunker', label: 'Corner bunker', x: -62, d: 253, notes: 'left, outside of the dogleg, about 240 m2' },
+  { id: 'conifer-stand', label: 'Dense stand, right', x: 28, d: 232, notes: 'inside of the dogleg' },
+  { id: 'cart-path', label: 'Cart path', x: [-24, 47], d: [186, 254], notes: 'curves through the trees on the right to the green' },
+  { id: 'bunker-front-right', label: 'Front-right greenside bunker', x: 12, d: 263, notes: 'short right of the green' },
+  { id: 'bunker-front-left', label: 'Front-left greenside bunker', x: -3, d: 283, notes: 'the pitch must carry this' },
+  { id: 'green', label: 'Green centre', x: 15, d: 286, notes: 'egg-shaped, about 20 wide x 31 deep' },
+  { id: 'bunker-back', label: 'Back bunker', x: 20, d: 309, notes: 'behind the green' },
+  { id: 'white-house', label: 'House beyond the road', x: 3, d: 351, notes: 'scan footprint 15 x 27 m' },
 ];
 
-/** Where the drive comes to rest, and where the pitch is played from. */
-export const driveRest = { x: -26, d: 273 } as const;
-export const pin = { x: 15, d: 294 } as const;
+/** Where the drive comes to rest (tools/drive_probe.ts), and where the pitch is played from. */
+export const driveRest = { x: -28, d: 281 } as const;
+export const pin = { x: 15.0, d: 286.1 } as const;
 
 /**
  * Plan-view walking line, tee to green, in yards. Used for the scroll-progress
@@ -56,14 +54,15 @@ export const pin = { x: 15, d: 294 } as const;
  */
 export const walkLine: ReadonlyArray<readonly [x: number, d: number]> = [
   [0, 0],
-  [-12, 45],
-  [-31, 95],
-  [-50, 160],
-  [-57, 212],
-  [-40, 255],
-  [-26, 273],
-  [-3, 287],
-  [15, 294],
+  [-20, 45],
+  [-33, 85],
+  [-37, 122],
+  [-47, 161],
+  [-58, 194],
+  [-55, 221],
+  [-37, 245],
+  [-28, 281],
+  [15, 286],
 ];
 
 /** Distance in yards between two plan points. */
