@@ -12,6 +12,7 @@ Writes to the output folder:
   terrain16.png    the same heights scaled to 16 bit (scale and offset in meta.json)
   trees.json       one entry per detected tree: position, height, crown radius
   buildings.png    white where the scan marks a building
+  buildings.f32    highest building return above ground per cell, metres (0 = none)
   hillshade.png    shaded relief, shows tees, greens, mounds and bunkers
   intensity.png    laser brightness from above, helps separate sand, turf and paths
   canopy.png       tree height map
@@ -54,7 +55,8 @@ def load(paths, x0, y0, x1, y1):
                 k = (x >= x0) & (x < x1) & (y >= y0) & (y < y1)
                 if k.any():
                     parts.append(np.column_stack([x[k], y[k], np.asarray(c.z)[k],
-                                 np.asarray(c.classification)[k], np.asarray(c.intensity)[k]]))
+                                 np.asarray(c.classification)[k], np.asarray(c.intensity)[k],
+                                 np.asarray(c.number_of_returns)[k]]))
     if not parts:
         raise SystemExit("No scan points in that area. Check --center.")
     return np.concatenate(parts)
@@ -110,6 +112,31 @@ def main():
     # Buildings, then canopy height above ground.
     b = P[:, 3] == 6
     bld = np.bincount(flat[b], minlength=n * n).reshape(n, n) > 0
+    if not b.any():
+        # This survey leaves buildings unclassified (class 1). A roof is a patch of
+        # single-return points well above the ground with no ground return under it
+        # (leaf-off canopy lets ground returns through; a roof does not).
+        u = ~g
+        hu = P[u, 2] - dtm.ravel()[flat[u]]
+        up = hu > 2.5
+        nall = np.bincount(flat[u][up], minlength=n * n)
+        nsingle = np.bincount(flat[u][up & (P[u, 5] == 1)], minlength=n * n)
+        cand = ((cnt == 0) & (nall > 0) & (nsingle >= 0.8 * nall)).reshape(n, n)
+        cand = ndimage.binary_closing(cand, iterations=max(1, int(1 / a.res)))
+        cand = ndimage.binary_opening(cand, iterations=max(1, int(1 / a.res)))
+        # Dense evergreens pass those tests too; a roof is made of planes, a crown is
+        # not: keep patches whose surface has a small median |Laplacian|.
+        top = np.zeros(n * n)
+        np.maximum.at(top, flat[u][up], hu[up])
+        lap = np.abs(ndimage.laplace(ndimage.median_filter(top.reshape(n, n), 3)))
+        lab, nl = ndimage.label(cand)
+        idx = np.arange(1, nl + 1)
+        area = ndimage.sum(cand, lab, idx) * a.res ** 2
+        flat_ok = ndimage.median(lap, lab, idx) < 0.3
+        bld = ndimage.binary_fill_holes(np.isin(lab, idx[(area >= 40) & flat_ok]))
+        b = ~g & bld.ravel()[flat]
+    bh = np.zeros(n * n)                                   # roof height above ground, per cell
+    np.maximum.at(bh, flat[b], np.clip(P[b, 2] - dtm.ravel()[flat[b]], 0, 40))
     v = ~g & ~b
     h = P[v, 2] - dtm.ravel()[flat[v]]
     ok = (h > 0) & (h < 50)
@@ -147,6 +174,7 @@ def main():
     save_gray(f("intensity.png"), inten)
     save_gray(f("canopy.png"), chm, 0, 30)
     Image.fromarray((bld * 255).astype(np.uint8)).save(f("buildings.png"))
+    bh.reshape(n, n).astype("<f4").tofile(f("buildings.f32"))
     json.dump(trees, open(f("trees.json"), "w"))
     json.dump({"cells": n, "metresPerCell": a.res, "crs": "EPSG:32618", "westEdge": x0, "northEdge": y1,
                "minHeight": lo, "maxHeight": hi, "trees": len(trees),
