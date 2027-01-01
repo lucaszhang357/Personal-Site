@@ -11,6 +11,7 @@
  * hand-picked colour, and adds a ~20 m macro variation. The ground and the
  * grass blades (at their roots) call the same function, so they agree.
  */
+import { DataTexture, LinearFilter, RedFormat, UnsignedByteType, Vector3 } from 'three';
 import { YD } from '../../data/hole';
 import { BANDS, CL, course } from './Terrain';
 import means from './turf/means.json';
@@ -78,11 +79,46 @@ float sdChunks(vec2 p, int c0, int c1, bool closed, float cut) {
   return { glsl, call };
 }
 
+/**
+ * Canopy mask from the lidar trees: 1 under a crown, fading out at its edge.
+ * Leaf litter and thinner grass sit under every tree, so no trunk meets mown lawn.
+ * 512² over the terrain grid (~0.94 m texels), built once.
+ */
+let canopyTex: DataTexture | null = null;
+function canopy() {
+  if (canopyTex) return canopyTex;
+  const N = 512, G = course.grid, size = G.step * (G.n - 1);
+  const a = new Uint8Array(N * N);
+  const px = N / size;
+  for (const [x, z, , cr] of course.trees) {
+    const R = Math.max(1.2, cr * 1.05) * px, cx = (x - G.x0) * px, cz = (z - G.z0) * px;
+    const r0 = Math.floor(cz - R), r1 = Math.ceil(cz + R), c0 = Math.floor(cx - R), c1 = Math.ceil(cx + R);
+    for (let r = Math.max(0, r0); r <= Math.min(N - 1, r1); r++) for (let c = Math.max(0, c0); c <= Math.min(N - 1, c1); c++) {
+      const d = Math.hypot(c + 0.5 - cx, r + 0.5 - cz) / R;
+      if (d >= 1) continue;
+      const v = Math.round(255 * (1 - d * d) ** 0.7);
+      if (v > a[r * N + c]!) a[r * N + c] = v;
+    }
+  }
+  canopyTex = new DataTexture(a, N, N, RedFormat, UnsignedByteType);
+  canopyTex.minFilter = canopyTex.magFilter = LinearFilter;
+  canopyTex.needsUpdate = true;
+  return canopyTex;
+}
+/** Uniforms for every shader that runs turf(): the terrain and the grass bake. */
+export const canopyUniforms = () => {
+  const G = course.grid;
+  return { uCanopy: { value: canopy() }, uCanopyInfo: { value: new Vector3(G.x0, G.z0, G.step * (G.n - 1)) } };
+};
+
 /** Built on first use: Terrain.ts and this module import each other. */
 export const turfGLSL = () => {
   const S = shapes();
   return /* glsl */ `
 #define YD ${YD}
+uniform sampler2D uCanopy;
+uniform vec3 uCanopyInfo; // grid origin x, z, size (m)
+float canopyAt(vec2 p) { return texture(uCanopy, (p - uCanopyInfo.xy) / uCanopyInfo.z).r; }
 const vec3 CLN[${CL.length}] = vec3[${CL.length}](${CL.map(([x, d, w]) => `vec3(${x.toFixed(2)}, ${d.toFixed(2)}, ${w.toFixed(2)})`).join(', ')});
 ${S.glsl}
 
@@ -151,6 +187,10 @@ Turf turf(vec3 w) {
   o.wA = vec4(0.0, 0.0, 0.0, 1.0 - litter); o.wB = vec4(0.0, 0.0, litter, 0.0);
   float dry = smoothstep(0.5, 0.9, m2) * 0.4 + smoothstep(0.6, 0.95, m3) * 0.15;
   lay(o, vec4(0.0, 0.0, 0.0, 1.0 - dry), vec4(dry, 0.0, 0.0, 0.0), rough);
+  // Under each lidar crown (in the rough too): leaf litter through thinned grass.
+  float can = smoothstep(0.05, 0.6, canopyAt(p) + j * 0.25) * rough;
+  float lit2 = 0.45 + smoothstep(0.4, 0.8, m3) * 0.4;
+  lay(o, vec4(0.0, 0.0, 0.0, 1.0 - lit2), vec4(0.0, 0.0, lit2, 0.0), can);
   lay(o, vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0), cut);
   lay(o, vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0), fair);
   lay(o, vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0), fringe * (1.0 - green));
@@ -161,6 +201,7 @@ Turf turf(vec3 w) {
 
   o.albedo = mix(cRough * 0.82, cForest, litter); o.bladeH = 0.05; o.rough = 0.95; o.forest = 1.0;
   o.albedo = mix(o.albedo, cRough, rough); o.bladeH = mix(o.bladeH, 0.07, rough); o.forest *= 1.0 - rough;
+  o.albedo = mix(o.albedo, mix(cRough * 0.82, cForest, lit2), can); o.bladeH = mix(o.bladeH, 0.045, can); o.forest = max(o.forest, can * 0.6);
   o.albedo = mix(o.albedo, cCut, cut); o.bladeH = mix(o.bladeH, 0.032, cut);
   o.albedo = mix(o.albedo, cFair, fair); o.bladeH = mix(o.bladeH, 0.012, fair);
   o.albedo = mix(o.albedo, cCut, fringe * (1.0 - green)); o.bladeH = mix(o.bladeH, 0.02, fringe);
@@ -184,7 +225,7 @@ Turf turf(vec3 w) {
   float st = mod(floor(w.z / 2.2), 2.0) * 2.0 - 1.0;
   o.stripe = sf * fair * (1.0 - green) * (1.0 - tee);
   o.lean = tw;
-  o.stripe = mix(o.stripe, sg, green);
+  o.stripe = mix(o.stripe, sg * 0.5, green); // half strength: a full-contrast checkerboard read as a chessboard
   o.lean = mix(o.lean, normalize(vec2(ca + sa, ca - sa)), green);
   o.stripe = mix(o.stripe, st * 0.6, tee); o.lean = mix(o.lean, vec2(0.0, 1.0), tee);
   o.mown = max(max(fair, green), tee);

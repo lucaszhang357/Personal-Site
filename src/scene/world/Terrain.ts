@@ -11,7 +11,7 @@
  */
 import { BufferAttribute, DataTexture, FloatType, Mesh, MeshStandardMaterial, NearestFilter, PlaneGeometry, RedFormat } from 'three';
 import { airPatch } from './Atmosphere';
-import { lin, turfGLSL, turfTexGLSL } from './TurfShader';
+import { lin, turfGLSL, turfTexGLSL, canopyUniforms } from './TurfShader';
 import { loadTurfTextures, turfUniforms } from './turf/textures';
 import { WIND_GLSL } from './Wind';
 import { YD } from '../../data/hole';
@@ -197,7 +197,7 @@ export function buildTerrain(seg = 384) {
   const mat = new MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
   loadTurfTextures();
   airPatch(mat, 'turf', (s) => {
-    Object.assign(s.uniforms, turfUniforms);
+    Object.assign(s.uniforms, turfUniforms, canopyUniforms());
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vTurfW;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvTurfW = (modelMatrix * vec4(transformed, 1.0)).xyz;');

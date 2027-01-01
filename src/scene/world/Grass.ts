@@ -17,7 +17,7 @@ import {
 } from 'three';
 import { airPatch } from './Atmosphere';
 import { HEIGHT_GLSL, type HeightField } from './Terrain';
-import { turfGLSL, turfTexGLSL } from './TurfShader';
+import { canopyUniforms, turfGLSL, turfTexGLSL } from './TurfShader';
 import { turfUniforms } from './turf/textures';
 import { WIND_GLSL } from './Wind';
 import { rng } from './noise';
@@ -54,7 +54,7 @@ function bakeTurf(renderer: WebGLRenderer, field: HeightField) {
   const rt = new WebGLRenderTarget(N, N, { count: 3, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false });
   const mat = new RawShaderMaterial({
     glslVersion: GLSL3,
-    uniforms: { uO: { value: new Vector4(field.origin[0], field.origin[1], size, 0) }, uTime: { value: 0 } },
+    uniforms: { uO: { value: new Vector4(field.origin[0], field.origin[1], size, 0) }, uTime: { value: 0 }, ...canopyUniforms() },
     vertexShader: 'in vec3 position; in vec2 uv; out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: `precision highp float;
       in vec2 vUv;
