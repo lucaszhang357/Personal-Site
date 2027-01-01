@@ -1,5 +1,5 @@
 {
-  "exposure": 0.93,
+  "exposure": 0.97,
   "contrast": 0.22,
   "saturation": 1.0,
   "lookPower": 1.18,
@@ -9,7 +9,7 @@
     "strength": 1.0
   },
   "sky": {
-    "light": 1.0,
+    "light": 0.8,
     "backdrop": 1.8
   },
   "shadow": {
