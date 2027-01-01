@@ -20,8 +20,10 @@ import { buildGrass } from './world/Grass';
 import { gustAt, windUniforms } from './world/Wind';
 import { Post, type Tier } from './post/Post';
 import { TREE_TIERS } from './world/Trees';
-import { buildGolfer } from './actors/Golfer';
 import { buildFlag, buildTeePeg, buildSign, buildCoin, pinWorld } from './world/Props';
+import { look, onLook, setLook } from './look';
+
+export type ShotName = 'tee' | 'landing' | 'approach' | 'green';
 
 export interface GameData {
   projects: { slug: string; title: string; status: string; target: { x: number; d: number } }[];
@@ -64,7 +66,6 @@ export class Game {
   private frameMs = new Float32Array(120);
   private frameI = 0;
   private flag: ReturnType<typeof buildFlag>;
-  private golfer: ReturnType<typeof buildGolfer>;
   private ball: Mesh;
   private tracer: Line;
   private tracerPos: Float32Array;
@@ -88,6 +89,10 @@ export class Game {
   onDrive: ((shot: Shot, settle: () => Promise<void>) => Promise<void>) | null = null;
   private trackPaused = false;
   private snap = false;
+  /** ?freeze=1: fixed time and wind, camera snapped, no easing (shot sheets). */
+  private freeze = false;
+  private shot: ShotName | null = null;
+  setLook = setLook;
 
   // Camera springs (critically damped).
   private camPos = new Vector3();
@@ -142,14 +147,7 @@ export class Game {
       this.scene.add(flat, up);
     }
 
-    // The golfer at address, left of the ball, facing it.
-    this.golfer = buildGolfer(small ? '/models/golfer/golfer_mobile.glb' : '/models/golfer/golfer.glb');
-    this.scene.add(this.golfer.root);
-    this.golfer.ready.then(() => {
-      this.placeGolfer();
-      airAll(this.golfer.root); airAll(this.golfer.club);
-      this.atmos.setupAll(this.golfer.root); this.atmos.setupAll(this.golfer.club);
-    }).catch((e) => console.error('golfer', e));
+    // No golfer, no Yeti (Lucas, 2026-12-31: skip the character altogether).
 
     // The procedural bag is gone from the Play view (realism brief): it returns
     // only as a real textured model.
@@ -196,6 +194,16 @@ export class Game {
     airAll(this.scene);
     this.atmos.setupAll(this.scene);
     this.post = new Post(this.renderer, this.scene, this.camera, this.tier);
+    onLook((l) => {
+      this.atmos.applyLook(l);
+      this.post.applyLook(l);
+      this.grass.applyLook(l.grass);
+      this.trees.applyLook(l.trees);
+    });
+    const q = new URLSearchParams(location.search);
+    this.freeze = q.get('freeze') === '1';
+    const sh = q.get('shot');
+    if (sh === 'tee' || sh === 'landing' || sh === 'approach' || sh === 'green') this.shot = sh;
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enabled = false;
@@ -211,12 +219,60 @@ export class Game {
     document.addEventListener('visibilitychange', () => (this.running = !document.hidden));
     document.addEventListener('panel-change', (e) => (this.wantsRender = !(e as CustomEvent<{ open: boolean }>).detail.open));
     this.updateHud();
+    if (this.shot) this.setShot(this.shot);
     this.loop();
+  }
+
+  /**
+   * Fixed views for the shot sheet (npm run shot):
+   *   tee       driver at address, the tee frame
+   *   landing   standing 40 m short of the drive's landing spot, looking at it
+   *   approach  the ball at rest after the drive, looking at the pin (the 60)
+   *   green     on the green 11 m from the pin, looking at the flag
+   */
+  setShot(name: ShotName) {
+    this.shot = name;
+    this.view = 'play';
+    this.controls.enabled = false;
+    if (name === 'tee') {
+      this.retee();
+      this.selectTee('driver');
+    } else {
+      this.selectTee('driver');
+      const tr = this.buildTrack({ ...teeShots.driver.shot }, this.ballPos);
+      const land = tr.p[Math.max(0, tr.t.findIndex((t) => t >= tr.flightEnd))]!.clone();
+      const rest = tr.p[tr.p.length - 1]!.clone();
+      const pinP = pinWorld();
+      this.aimLine.visible = this.landRing.visible = false;
+      if (name === 'landing') {
+        const from = land.clone().sub(new Vector3(0, land.y, 0)).normalize(); // tee is the origin
+        this.goalPos.copy(land).addScaledVector(from, -40);
+        this.goalPos.y = heightAt(this.goalPos.x, this.goalPos.z) + 1.7;
+        this.goalLook.copy(land).add(new Vector3(0, 0.5, 0));
+        this.goalFov = 40;
+        this.phase = 'flight'; // holds the camera goal; the ball stays on the tee
+      } else if (name === 'approach') {
+        this.ballPos.copy(rest); this.ball.position.copy(rest);
+        this.strokes = 1; this.phase = 'rest';
+        this.setGoalRest();
+      } else {
+        const to = rest.clone().sub(pinP).setY(0).normalize();
+        const at = pinP.clone().addScaledVector(to, 11);
+        at.y = heightAt(at.x, at.z) + BALL_R;
+        this.ballPos.copy(at); this.ball.position.copy(at);
+        this.strokes = 2; this.phase = 'rest';
+        this.setGoalRest();
+      }
+      this.track = null;
+    }
+    this.camPos.copy(this.goalPos); this.camVel.set(0, 0, 0);
+    this.lookPos.copy(this.goalLook); this.lookVel.set(0, 0, 0);
+    this.camera.fov = this.goalFov;
+    this.updateHud();
   }
 
   async warm() {
     await this.atmos.ready;
-    await this.golfer.ready.catch(() => undefined);
     await this.renderer.compileAsync(this.scene, this.camera);
     this.probeN = 0;
   }
@@ -277,10 +333,6 @@ export class Game {
   }
 
   // ---------- camera goals ----------
-  private placeGolfer() {
-    const g = heightAt(this.ballPos.x, this.ballPos.z);
-    this.golfer.place(this.ballPos, this.aimDir(), g);
-  }
   /** Before a club is chosen the camera already stands at address. */
   private setGoalChoose() { this.setGoalAddress(); }
   /** Start line of the shot as it stands (aim included). */
@@ -292,8 +344,7 @@ export class Game {
   /**
    * The tee frame (realism brief, Gate 2): on the aim line 4.75 m behind the
    * ball, 1.7 m up, pitched down 2.5°, vertical FOV 40°. It yaws with the aim,
-   * so the ball always starts up the centre. Portrait steps back and widens
-   * so the golfer still fits beside the ball.
+   * so the ball always starts up the centre. Portrait steps back and widens.
    */
   private setGoalAddress() {
     const dir = this.aimDir();
@@ -304,7 +355,6 @@ export class Game {
     const pitch = MathUtils.degToRad(portrait ? -6 : -2.5);
     this.goalLook.copy(this.goalPos).addScaledVector(dir, 50 * Math.cos(pitch)).add(new Vector3(0, 50 * Math.sin(pitch), 0));
     this.goalFov = portrait ? 52 : 40;
-    if (this.golfer?.fitted !== undefined && this.ballPos.lengthSq() < 1) this.placeGolfer();
   }
   private setGoalRest() {
     const pinP = pinWorld();
@@ -698,12 +748,11 @@ export class Game {
     const raw = this.clock.getDelta();
     const dt = Math.min(raw, 1 / 20);
     if (!this.running || !this.wantsRender) return;
-    const time = this.clock.getElapsed();
+    const time = this.freeze ? 12 : this.clock.getElapsed();
     this.frameMs[this.frameI++ % 120] = raw * 1000;
     this.adapt(raw * 1000);
     windUniforms.uTime.value = time;
-    this.golfer.update(dt);
-    this.stepTrack(dt);
+    if (!this.freeze) this.stepTrack(dt);
 
     // The flag reads the same gust field as the grass and trees.
     this.flagAt.copy(pinWorld());
@@ -714,8 +763,11 @@ export class Game {
       this.controls.update();
     } else {
       if (this.phase === 'flight') this.flightCamera(dt);
-      this.spring(this.camPos, this.camVel, this.goalPos, dt);
-      this.spring(this.lookPos, this.lookVel, this.goalLook, dt);
+      if (this.freeze) { this.camPos.copy(this.goalPos); this.lookPos.copy(this.goalLook); this.camera.fov = this.goalFov; }
+      else {
+        this.spring(this.camPos, this.camVel, this.goalPos, dt);
+        this.spring(this.lookPos, this.lookVel, this.goalLook, dt);
+      }
       // Never let the camera go under the ground.
       this.camPos.y = Math.max(this.camPos.y, heightAt(this.camPos.x, this.camPos.z) + 0.5);
       this.camera.position.copy(this.camPos);
@@ -736,7 +788,7 @@ export class Game {
     const map = this.view === 'map';
     this.atmos.setShadows(!(map && this.tier === 'low')); // top-down, the shadows are sub-pixel
     this.atmos.update(this.camera);
-    this.post.grade(this.atmos.exposure);
+    this.post.grade(look.exposure, look.saturation);
     this.trees.update(this.camera.position);
     this.renderer.info.reset();
     this.post.render(dt);

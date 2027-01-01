@@ -119,6 +119,8 @@ const data: GameData = {
 </Base>
 
 <style>
+  :global(html.shot-mode *) { transition: none !important; animation: none !important; }
+  :global(html.shot-mode .grain) { display: none; }
   :global(body.game) {
     overflow: hidden;
     background: #9aa29a;
@@ -717,7 +719,10 @@ const data: GameData = {
   });
 
   // State 01: the first tee as footage, until the visitor walks on.
-  const heroGo = cinemaEl.querySelector<HTMLButtonElement>('[data-hero-go]');
+  // ?shot=... (shot sheets): straight into the hole, no hero, no UI transitions.
+  const shotMode = new URLSearchParams(location.search).has('shot');
+  if (shotMode) { cinemaEl.querySelector('[data-hero]')?.remove(); document.documentElement.classList.add('shot-mode'); }
+  const heroGo = shotMode ? null : cinemaEl.querySelector<HTMLButtonElement>('[data-hero-go]');
   let heroGone: () => void = () => undefined;
   const heroDone = new Promise<void>((r) => (heroGone = r));
   if (!heroGo) heroGone();

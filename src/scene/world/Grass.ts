@@ -89,16 +89,17 @@ export function buildGrass(field: HeightField, tier: keyof typeof GRASS_TIERS, r
   const uHeight = { value: field.tex };
   const uHeightInfo = { value: new Vector3(field.origin[0], field.origin[1], field.step) };
   const uPixel = { value: 0.001 };
+  const uGrassH = { value: 1 };
   const make = (far: boolean, lod: GrassLod, maxCount: number, seed: number) => {
     const uTile = { value: lod.tile }, uR0 = { value: lod.r0 }, uR1 = { value: lod.r1 };
     const mat = new MeshStandardMaterial({ roughness: 0.75, side: DoubleSide });
     mat.defines = far ? { GRASS_FAR: '' } : {};
     airPatch(mat, far ? 'grass-far' : 'grass-near', (s) => {
-      Object.assign(s.uniforms, turfUniforms, { uHeight, uHeightInfo, uTile, uR0, uR1, uPixel, uTurf0, uTurf1, uTurf2, uTurfO });
+      Object.assign(s.uniforms, turfUniforms, { uGrassH, uHeight, uHeightInfo, uTile, uR0, uR1, uPixel, uTurf0, uTurf1, uTurf2, uTurfO });
       s.vertexShader = s.vertexShader
         .replace('#include <common>', `#include <common>
           attribute vec4 aOff;
-          uniform float uTile, uR0, uR1, uPixel;
+          uniform float uTile, uR0, uR1, uPixel, uGrassH;
           varying vec3 vGrassCol, vGrassN;
           varying float vGrassY;
           ${WIND_GLSL}
@@ -132,7 +133,7 @@ export function buildGrass(field: HeightField, tier: keyof typeof GRASS_TIERS, r
             float vis = step(fade, aOff.w);
           #endif
           vis *= 1.0 - step(0.5, tf.forest) * step(0.25, aOff.z);
-          float h = tf.bladeH * mix(0.86, 1.14, aOff.z);
+          float h = tf.bladeH * uGrassH * mix(0.86, 1.14, aOff.z);
           h *= vis; // bladeH itself ramps smoothly to 0 across every surface edge
           float w = mix(0.0028, 0.0055, clamp(h / 0.09, 0.0, 1.0));
           w = max(w, dist * uPixel * 1.1);
@@ -209,6 +210,7 @@ export function buildGrass(field: HeightField, tier: keyof typeof GRASS_TIERS, r
     mesh.name = far ? 'grass-far' : 'grass-near';
     return { mesh, uTile, uR0, uR1, geo };
   };
+  let tierNow = tier, density = 1;
   const t = GRASS_TIERS[tier];
   const near = make(false, t.near, GRASS_TIERS.high.near.count, 5);
   const far = make(true, t.far, GRASS_TIERS.high.far.count, 9);
@@ -219,11 +221,18 @@ export function buildGrass(field: HeightField, tier: keyof typeof GRASS_TIERS, r
     /** Screen-space pixel size per metre of distance, so blades never go sub-pixel. */
     setView(fovDeg: number, heightPx: number) { uPixel.value = (2 * Math.tan((fovDeg * Math.PI) / 360)) / Math.max(heightPx, 1); },
     setTier(k: keyof typeof GRASS_TIERS) {
+      tierNow = k;
       const g = GRASS_TIERS[k];
-      for (const [o, l] of [[near, g.near], [far, g.far]] as const) {
-        o.geo.instanceCount = l.count; o.uTile.value = l.tile; o.uR0.value = l.r0; o.uR1.value = l.r1;
+      for (const [o, l, max] of [[near, g.near, GRASS_TIERS.high.near.count], [far, g.far, GRASS_TIERS.high.far.count]] as const) {
+        o.geo.instanceCount = Math.min(max, Math.round(l.count * density)); o.uTile.value = l.tile; o.uR0.value = l.r0; o.uR1.value = l.r1;
       }
       far.mesh.visible = g.far.count > 0;
+    },
+    /** look.json: blade height scale and density (fraction of the tier's count, capped at high). */
+    applyLook(l: { height: number; density: number }) {
+      uGrassH.value = l.height;
+      density = l.density;
+      this.setTier(tierNow);
     },
   };
 }

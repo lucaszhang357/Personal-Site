@@ -1,0 +1,22 @@
+{
+  "exposure": 0.93,
+  "contrast": 0.22,
+  "saturation": 1.0,
+  "lookPower": 1.18,
+  "lookSat": 1.22,
+  "sun": { "azimuthDeg": 0, "strength": 1.0 },
+  "sky": { "light": 1.0, "backdrop": 1.0 },
+  "shadow": { "bias": -0.00012, "normalBias": 0.02, "radius": 1.5 },
+  "ao": { "intensity": 2.4, "radius": 0.8 },
+  "grass": { "height": 1.0, "density": 1.0 },
+  "trees": {
+    "impostorShade": 0.55,
+    "tint": {
+      "tree_small_02": [1, 1, 1],
+      "fir_a": [1, 1, 1],
+      "fir_b": [1, 1, 1],
+      "fir_c": [1, 1, 1],
+      "pine_a": [1, 1, 1]
+    }
+  }
+}

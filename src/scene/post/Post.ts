@@ -13,7 +13,7 @@ import { N8AOPostPass } from 'n8ao';
 export type Tier = 'high' | 'medium' | 'low';
 
 const FILM = /* glsl */ `
-uniform float uExposure, uSaturation, uWarm;
+uniform float uExposure, uSaturation, uWarm, uContrast, uLookPow, uLookSat;
 const mat3 LINEAR_REC2020_TO_LINEAR_SRGB = mat3(vec3(1.6605, -0.1246, -0.0182), vec3(-0.5876, 1.1329, -0.1006), vec3(-0.0728, -0.0083, 1.1187));
 const mat3 LINEAR_SRGB_TO_LINEAR_REC2020 = mat3(vec3(0.6274, 0.0691, 0.0164), vec3(0.3293, 0.9195, 0.0880), vec3(0.0433, 0.0113, 0.8956));
 vec3 agxContrast(vec3 x) {
@@ -33,8 +33,8 @@ vec3 agx(vec3 color) {
   // Base AgX reads as a grey, low-saturation print; daylight on turf needs more bite.
   {
     float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
-    color = pow(color, vec3(1.18));
-    color = luma + 1.22 * (color - luma);
+    color = pow(color, vec3(uLookPow));
+    color = luma + uLookSat * (color - luma);
   }
   color = outset * color;
   color = pow(max(vec3(0.0), color), vec3(2.2));
@@ -45,7 +45,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   vec3 c = agx(inputColor.rgb * uExposure * 1.32);
   // Mild print contrast after the one tone map: deep shade can reach near black,
   // clouds keep their detail. Saturation 1 is the photograph as shot.
-  c = mix(c, c * c * (3.0 - 2.0 * c), 0.22);
+  c = mix(c, c * c * (3.0 - 2.0 * c), uContrast);
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(l), c, uSaturation);
   outputColor = vec4(clamp(c, 0.0, 1.0), inputColor.a);
@@ -54,13 +54,18 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 class FilmEffect extends Effect {
   constructor() {
     super('FilmEffect', FILM, {
-      uniforms: new Map<string, Uniform>([['uExposure', new Uniform(1)], ['uSaturation', new Uniform(0.5)], ['uWarm', new Uniform(0.5)]]),
+      uniforms: new Map<string, Uniform>([['uExposure', new Uniform(1)], ['uSaturation', new Uniform(0.5)], ['uWarm', new Uniform(0.5)], ['uContrast', new Uniform(0.22)], ['uLookPow', new Uniform(1.18)], ['uLookSat', new Uniform(1.22)]]),
     });
   }
   set(exposure: number, saturation: number, warm: number) {
     this.uniforms.get('uExposure')!.value = exposure;
     this.uniforms.get('uSaturation')!.value = saturation;
     this.uniforms.get('uWarm')!.value = warm;
+  }
+  curve(contrast: number, power: number, sat: number) {
+    this.uniforms.get('uContrast')!.value = contrast;
+    this.uniforms.get('uLookPow')!.value = power;
+    this.uniforms.get('uLookSat')!.value = sat;
   }
 }
 
@@ -93,6 +98,12 @@ export class Post {
   }
 
   grade(exposure: number, saturation = 1) { this.film.set(exposure, saturation, 0); }
+  /** look.json: tone curve and AO. */
+  applyLook(l: { contrast: number; lookPower: number; lookSat: number; ao: { intensity: number; radius: number } }) {
+    this.film.curve(l.contrast, l.lookPower, l.lookSat);
+    this.ao.configuration.intensity = l.ao.intensity;
+    this.ao.configuration.aoRadius = l.ao.radius;
+  }
   setSize(w: number, h: number) { this.composer.setSize(w, h, false); }
   render(dt: number) { this.composer.render(dt); }
 }

@@ -226,6 +226,28 @@ export function buildAtmosphere(scene: Scene, renderer: WebGLRenderer, camera: P
       }
     },
     setShadows(on: boolean) { for (const l of csm.lights) l.castShadow = on; },
+    /**
+     * look.json: rotate the whole sky (backdrop, IBL and sun together, so they
+     * stay one photograph), scale the sun and sky light, shadow filtering.
+     * The sun's elevation is the HDRI's own (37.8°) and is not a free setting.
+     */
+    applyLook(l: { sun: { azimuthDeg: number; strength: number }; sky: { light: number; backdrop: number }; shadow: { bias: number; normalBias: number; radius: number } }) {
+      const a = (l.sun.azimuthDeg * Math.PI) / 180;
+      dome.rotation.y = a;
+      scene.environmentRotation.set(0, a, 0);
+      const dir = SKY.sunDir.clone().applyAxisAngle(new Vector3(0, 1, 0), a);
+      csm.lightDirection.copy(dir).negate();
+      air.uSunDir.value.copy(dir);
+      csm.lightIntensity = SKY.sunIrradiance * l.sun.strength;
+      scene.environmentIntensity = l.sky.light;
+      (dome.material as ShaderMaterial).uniforms['uScale']!.value = SKY.skyScale * l.sky.backdrop;
+      for (const lt of csm.lights) {
+        lt.intensity = SKY.sunIrradiance * l.sun.strength;
+        lt.shadow.bias = l.shadow.bias;
+        lt.shadow.normalBias = l.shadow.normalBias;
+        lt.shadow.radius = l.shadow.radius;
+      }
+    },
   };
 }
 

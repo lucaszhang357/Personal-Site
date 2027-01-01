@@ -74,9 +74,6 @@ export const TREE_TIERS = { high: { count: 720, near: 40 }, medium: { count: 560
  */
 const MODELS: ReadonlyArray<{ name: string; kind: Kind; h: number; lift: number }> = [
   { name: 'tree_small_02', kind: 'broad', h: 8.5, lift: 0.3 },
-  { name: 'island_tree_01', kind: 'broad', h: 10, lift: 0.3 },
-  { name: 'island_tree_02', kind: 'broad', h: 7.5, lift: 0.37 },
-  { name: 'island_tree_03', kind: 'broad', h: 6.5, lift: 0.3 },
   { name: 'fir_a', kind: 'conifer', h: 17, lift: 0.25 },
   { name: 'fir_b', kind: 'conifer', h: 15, lift: 0.2 },
   { name: 'fir_c', kind: 'conifer', h: 14, lift: 0.2 },
@@ -177,6 +174,7 @@ const TREE_FRAG_PARS = /* glsl */ `
 varying vec4 vTree;
 varying float vCrownAO;
 uniform float uTexSize, uMipScale, uThick, uSunI;
+uniform vec3 uTint;
 float treeDither() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); }
 // LOD crossfade: +f keeps the pixels with dither < f, -f the complement (dither >= 1 - f).
 void treeFade(float f) { float d = treeDither(); if (f >= 0.0 ? d >= f : d < 1.0 + f) discard; }
@@ -227,7 +225,7 @@ function patchLeafOrWood(s: ShaderLike, u: U, cards: boolean) {
   s.fragmentShader = s.fragmentShader
     .replace('#include <common>', `#include <common>\n${TREE_FRAG_PARS}`)
     .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\ntreeFade(vTree.x);')
-    .replace('#include <map_fragment>', cards ? '#include <map_fragment>\ndiffuseColor.rgb = treeHue(diffuseColor.rgb, vTree.y) * vTree.w * vCrownAO;' : '#include <map_fragment>\ndiffuseColor.rgb *= mix(vCrownAO, 1.0, 0.4);')
+    .replace('#include <map_fragment>', cards ? '#include <map_fragment>\ndiffuseColor.rgb = treeHue(diffuseColor.rgb, vTree.y) * vTree.w * vCrownAO * uTint;' : '#include <map_fragment>\ndiffuseColor.rgb *= mix(vCrownAO, 1.0, 0.4);')
     .replace('#include <alphatest_fragment>', cards ? TREE_ALPHA('vMapUv') : '#include <alphatest_fragment>')
     .replace('#include <opaque_fragment>', cards ? TREE_TRANSMIT : '#include <opaque_fragment>');
 }
@@ -333,7 +331,7 @@ vec2 impUv0 = impUV(vImpC01.xy, vImpL01.xy), impUv1 = impUV(vImpC01.zw, vImpL01.
   float inCrown = smoothstep(0.85, 1.15, vImpQ.z); // 0 on the clear trunk below the crown
   col *= mix(1.0, pow(clamp(lum / 0.11, 0.0, 2.0), 0.6), inCrown);
   col *= mix(1.0, mix(0.45, 1.0, smoothstep(0.15, 0.95, vImpQ.y * 0.5 + 0.5)), inCrown);
-  diffuseColor *= vec4(treeHue(col, vTree.y) * vTree.w * uImpShade * mix(1.3, 1.0, inCrown), A);
+  diffuseColor *= vec4(treeHue(col, vTree.y) * vTree.w * uImpShade * mix(1.3, 1.0, inCrown) * mix(vec3(1.0), uTint, inCrown), A);
 }
 `;
 const IMP_NORMAL_F = /* glsl */ `
@@ -398,10 +396,10 @@ interface Model {
 }
 
 function makeModel(name: string, cap: number): Model {
-  const uW: U = { uHeight: { value: 10 }, uBranch: { value: 1 }, uCrown: { value: new Vector4(0, 6, 0, 4) } };
-  const uC: U = { uHeight: uW['uHeight']!, uBranch: uW['uBranch']!, uCrown: uW['uCrown']!, uTexSize: { value: 2048 }, uMipScale: { value: 0.25 }, uThick: { value: 0.55 }, uSunI: { value: SKY.sunIrradiance } };
+  const uW: U = { uHeight: { value: 10 }, uBranch: { value: 1 }, uCrown: { value: new Vector4(0, 6, 0, 4) }, uTint: { value: new Vector3(1, 1, 1) } };
+  const uC: U = { uTint: uW['uTint']!, uHeight: uW['uHeight']!, uBranch: uW['uBranch']!, uCrown: uW['uCrown']!, uTexSize: { value: 2048 }, uMipScale: { value: 0.25 }, uThick: { value: 0.55 }, uSunI: { value: SKY.sunIrradiance } };
   const uI: U = {
-    uImpNormal: { value: pixel(128, 128, 255, false) }, uImpCenter: { value: new Vector3(0, 5, 0) }, uImpRadius: { value: 6 }, uImpGrid: { value: 8 },
+    uTint: uW['uTint']!, uImpNormal: { value: pixel(128, 128, 255, false) }, uImpCenter: { value: new Vector3(0, 5, 0) }, uImpRadius: { value: 6 }, uImpGrid: { value: 8 },
     uImpShade: { value: 0.55 }, uImpRound: { value: 0.35 }, uImpLift: { value: 3 }, uTexSize: { value: 1024 }, uMipScale: { value: 0.25 }, uThick: { value: 0.4 }, uSunI: { value: SKY.sunIrradiance },
   };
   const woodMat = new MeshStandardMaterial({ map: pixel(255, 255, 255, true), normalMap: pixel(128, 128, 255, false), roughness: 0.9, metalness: 0 });
@@ -510,13 +508,14 @@ async function loadModel(m: Model, name: string, meta: Manifest[string], mobile:
 }
 
 // ---------- the system ----------
+export interface TreeLook { impostorShade: number; tint: Record<string, number[]> }
 export function buildTrees(tier: keyof typeof TREE_TIERS) {
   const group = new Group();
   group.name = 'trees';
   group.add(buildings());
   const off = typeof location !== 'undefined' && new URLSearchParams(location.search).get('trees') === 'off';
   if (off) {
-    return { group, update(_cam: Vector3, _force = false) { /* off */ }, lite(_on: boolean) { /* off */ }, setNear(_r: number) { /* off */ }, ready: Promise.resolve() };
+    return { group, update(_cam: Vector3, _force = false) { /* off */ }, lite(_on: boolean) { /* off */ }, setNear(_r: number) { /* off */ }, applyLook(_l: TreeLook) { /* off */ }, ready: Promise.resolve() };
   }
 
   const cap = TREE_TIERS[tier].count;
@@ -687,6 +686,14 @@ export function buildTrees(tier: keyof typeof TREE_TIERS) {
     lite(on: boolean) { lean = on; mid = on ? 70 : 90; dirty = true; },
     /** LOD0 radius (m). */
     setNear(r: number) { near = Math.min(r, mid - H1 - H0 - 1); dirty = true; },
+    /** look.json: per-species foliage tint and impostor shade. */
+    applyLook(l: TreeLook) {
+      models.forEach((m, i) => {
+        const t = l.tint[MODELS[i]!.name] ?? [1, 1, 1];
+        (m.uW['uTint']!.value as Vector3).set(t[0] ?? 1, t[1] ?? 1, t[2] ?? 1);
+        m.uI['uImpShade']!.value = l.impostorShade;
+      });
+    },
   };
 }
 

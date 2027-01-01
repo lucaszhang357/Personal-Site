@@ -9,7 +9,9 @@
     "preview": "astro preview",
     "check": "astro check",
     "test": "tsx --test tests/*.test.ts",
-    "footage": "node scripts/footage.mjs"
+    "footage": "node scripts/footage.mjs",
+    "shot": "node scripts/shot.mjs",
+    "sweep": "node scripts/shot.mjs sweep"
   },
   "dependencies": {
     "@astrojs/mdx": "^8.2.1",
