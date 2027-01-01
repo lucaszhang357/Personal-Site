@@ -7,7 +7,7 @@
  * into a HalfFloat linear buffer. Film grain is the page's shared DOM grain.
  */
 import { Color, HalfFloatType, Uniform, type Camera, type Scene, type WebGLRenderer } from 'three';
-import { BloomEffect, Effect, EffectComposer, EffectPass, RenderPass, SMAAEffect, SMAAPreset } from 'postprocessing';
+import { BloomEffect, DepthOfFieldEffect, Effect, EffectComposer, EffectPass, RenderPass, SMAAEffect, SMAAPreset } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 
 export type Tier = 'high' | 'medium' | 'low';
@@ -74,8 +74,10 @@ export class Post {
   private ao: N8AOPostPass;
   private film = new FilmEffect();
   tier: Tier = 'high';
+  /** Home view only (85 mm, shallow focus): Play mode stays sharp, no DOF. */
+  dof: DepthOfFieldEffect | null = null;
 
-  constructor(renderer: WebGLRenderer, scene: Scene, camera: Camera, tier: Tier) {
+  constructor(renderer: WebGLRenderer, scene: Scene, camera: Camera, tier: Tier, opts: { dof?: { focus: number; range: number; bokeh: number } } = {}) {
     this.composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType });
     this.composer.addPass(new RenderPass(scene, camera));
     this.ao = new N8AOPostPass(scene, camera, 512, 512);
@@ -83,6 +85,10 @@ export class Post {
     c.aoRadius = 0.8; c.distanceFalloff = 0.6; c.intensity = 2.4; c.gammaCorrection = false;
     c.color = new Color(0.01, 0.012, 0.016); // near black, never pure black
     this.composer.addPass(this.ao);
+    if (opts.dof) {
+      this.dof = new DepthOfFieldEffect(camera, { focusDistance: opts.dof.focus, focusRange: opts.dof.range, bokehScale: opts.dof.bokeh, resolutionScale: 0.5 });
+      this.composer.addPass(new EffectPass(camera, this.dof));
+    }
     const bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.0, luminanceSmoothing: 0.15, intensity: 0.12 });
     this.composer.addPass(new EffectPass(camera, bloom, this.film));
     this.composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.HIGH })));
@@ -105,5 +111,13 @@ export class Post {
     this.ao.configuration.aoRadius = l.ao.radius;
   }
   setSize(w: number, h: number) { this.composer.setSize(w, h, false); }
+  /** Focus distance and in-focus depth, world metres. */
+  focus(distance: number, range: number) {
+    if (!this.dof) return;
+    const c = this.dof.cocMaterial;
+    c.focusDistance = distance;
+    c.focusRange = range;
+  }
+  dispose() { this.composer.dispose(); }
   render(dt: number) { this.composer.render(dt); }
 }

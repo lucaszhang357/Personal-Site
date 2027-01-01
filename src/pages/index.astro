@@ -17,6 +17,7 @@ const data: GameData = {
 <Base home bodyClass="game" description="Play the first hole at Yardley with Lucas Zhang's bag. Pick the driver or the Adams Super DHy, hit it, and find his projects, experience and journal around the course.">
   <h1 class="sr-only">Lucas Zhang: play No. 1</h1>
   <canvas id="hole" aria-hidden="true"></canvas>
+  <div id="home" class="home" hidden></div>
 
   <!-- Photoreal footage at the hero moments (empty until Lucas's clips are encoded). -->
   <div id="cinema" class="cinema" data-clip={hero ? '01-tee' : undefined} hidden={!hero}>
@@ -40,7 +41,7 @@ const data: GameData = {
   <div class="grain" aria-hidden="true"></div>
 
   <div class="loading" data-loading>
-    <p>Laying out No. 1…</p>
+    <p>Setting the bag down…</p>
   </div>
 
   <div class="fallback" data-fallback hidden>
@@ -119,6 +120,37 @@ const data: GameData = {
 </Base>
 
 <style>
+  .home { position: fixed; inset: 0; z-index: 3; touch-action: none; }
+  :global(.home-canvas) { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  :global(.home-ui) { position: absolute; inset: 0; pointer-events: none; font-family: var(--sans, 'Libre Franklin', system-ui, sans-serif); color: #f6f3ec; }
+  :global(.home-ui a), :global(.home-ui button) { pointer-events: auto; }
+  :global(.home-title) { position: absolute; left: clamp(20px, 5vw, 72px); top: 50%; transform: translateY(-50%); max-width: 28ch; text-shadow: 0 1px 12px rgb(0 0 0 / 0.35); }
+  :global(.home-title h1) { font-family: var(--serif, 'Sorts Mill Goudy', Georgia, serif); font-weight: 400; font-size: clamp(34px, 4.4vw, 64px); line-height: 1; margin: 0 0 0.4em; }
+  :global(.home-title p) { font-size: clamp(14px, 1.15vw, 17px); line-height: 1.45; margin: 0; }
+  :global(.home-ui .home-title), :global(.home-ui .home-hint) { transition: opacity 0.4s; }
+  :global(.home-ui.is-open .home-title), :global(.home-ui.is-open .home-hint) { opacity: 0; }
+  :global(.home-items ul) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; padding: 0; }
+  :global(.home-items ul:has(:focus-visible)) { position: absolute; left: 20px; bottom: 56px; width: auto; height: auto; clip-path: none; list-style: none; background: rgb(20 20 18 / 0.82); padding: 10px 14px; border-radius: 10px; display: grid; gap: 4px; }
+  :global(.home-items button) { font: inherit; font-size: 14px; color: inherit; background: none; border: 0; text-align: left; padding: 2px 0; cursor: pointer; }
+  :global(.home-panel) { pointer-events: auto; position: absolute; right: clamp(16px, 4vw, 64px); top: 50%; transform: translateY(-50%); width: min(34ch, 38vw); background: rgb(22 22 20 / 0.78); backdrop-filter: blur(6px); border-radius: 14px; padding: 22px 24px; line-height: 1.5; font-size: 15px; outline: none; }
+  :global(.home-panel h2) { font-family: var(--serif, 'Sorts Mill Goudy', Georgia, serif); font-weight: 400; font-size: 26px; line-height: 1.15; margin: 0.15em 0 0.5em; }
+  :global(.home-opens) { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.7; margin: 0; }
+  :global(.home-panel .draft) { color: #e9d9a6; font-style: italic; }
+  :global(.home-links) { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  :global(.home-links a) { color: #f6f3ec; }
+  :global(.home-play), :global(.home-back) { font: inherit; border-radius: 999px; padding: 8px 16px; cursor: pointer; border: 1px solid rgb(246 243 236 / 0.5); background: none; color: inherit; }
+  :global(.home-play) { background: #b3261e; border-color: #b3261e; color: #fff; }
+  :global(.home-back) { margin-top: 10px; font-size: 13px; }
+  :global(.home-back kbd) { font-size: 11px; opacity: 0.7; margin-left: 4px; }
+  :global(.home-tip) { position: absolute; left: 0; top: 0; background: rgb(20 20 18 / 0.8); padding: 5px 10px; border-radius: 6px; font-size: 13px; white-space: nowrap; }
+  :global(.home-hint) { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); font-size: 12px; opacity: 0.75; margin: 0; text-shadow: 0 1px 8px rgb(0 0 0 / 0.5); white-space: nowrap; }
+  @media (max-width: 720px) {
+    :global(.home-title) { top: 64px; transform: none; left: 18px; right: 18px; }
+    :global(.home-title h1) { font-size: 30px; margin-bottom: 0.25em; }
+    :global(.home-title p) { font-size: 13px; }
+    :global(.home-panel) { left: 12px; right: 12px; top: auto; bottom: 12px; transform: none; width: auto; max-height: 46vh; overflow: auto; padding: 16px 18px; }
+    :global(.home-hint) { display: none; }
+  }
   :global(html.shot-mode *) { transition: none !important; animation: none !important; }
   :global(html.shot-mode .grain) { display: none; }
   /*
@@ -739,7 +771,11 @@ const data: GameData = {
   // ?shot=... (shot sheets): straight into the hole, no hero, no UI transitions.
   const shotMode = new URLSearchParams(location.search).has('shot');
   if (shotMode) { cinemaEl.querySelector('[data-hero]')?.remove(); document.documentElement.classList.add('shot-mode'); }
-  const heroGo = shotMode ? null : cinemaEl.querySelector<HTMLButtonElement>('[data-hero-go]');
+  // Bag-first (2027-01-01): the site opens on the bag. ?play or ?shot go straight to the hole.
+  const bagMode = !shotMode && !new URLSearchParams(location.search).has('play');
+  const homeEl = document.querySelector<HTMLElement>('#home')!;
+  if (bagMode) cinemaEl.querySelector('[data-hero]')?.remove();
+  const heroGo = shotMode || bagMode ? null : cinemaEl.querySelector<HTMLButtonElement>('[data-hero-go]');
   let heroGone: () => void = () => undefined;
   const heroDone = new Promise<void>((r) => (heroGone = r));
   if (!heroGo) heroGone();
@@ -762,24 +798,46 @@ const data: GameData = {
     document.querySelector<HTMLElement>('[data-fallback]')!.hidden = false;
     hud.hidden = true;
   } else {
-    // Let the loader paint, then build the hole.
+    const startGame = async () => {
+      const { Game } = await import('../scene/Game');
+      const game: GameT = new Game(canvas, hud, data);
+      // The drive plays live (the shot-04 strike footage is retired for Play).
+      const { MiniMap } = await import('../ui/MiniMap');
+      wireHud(game, new MiniMap(hud.querySelector<HTMLCanvasElement>('[data-minimap-canvas]')!));
+      await game.warm();
+      loading.hidden = true;
+      (window as unknown as { game: GameT }).game = game;
+      if (import.meta.env.DEV && new URLSearchParams(location.search).has('calibrate')) {
+        await heroDone;
+        const { calibrate } = await import('../scene/footage/Calibrate');
+        calibrate(cinema, cinemaEl);
+      }
+    };
+    // Let the loader paint, then build the bag (home) or, with ?play / ?shot, the hole.
     requestAnimationFrame(() =>
       setTimeout(async () => {
         await document.fonts.ready;
-        const { Game } = await import('../scene/Game');
-        const game: GameT = new Game(canvas, hud, data);
-        // The drive plays live (the shot-04 strike footage is retired for Play).
-        const { MiniMap } = await import('../ui/MiniMap');
-        wireHud(game, new MiniMap(hud.querySelector<HTMLCanvasElement>('[data-minimap-canvas]')!));
-        await game.warm();
+        if (!bagMode) return startGame();
+        hud.hidden = true;
+        homeEl.hidden = false;
+        const { Home } = await import('../scene/home/Home');
+        const home = new Home(homeEl);
+        (window as unknown as { homeView: typeof home }).homeView = home;
+        // Pull the pig cover off the driver: take it to the tee.
+        home.onPlay = async () => {
+          loading.hidden = false;
+          home.dispose();
+          homeEl.hidden = true;
+          hud.hidden = false;
+          history.pushState({}, '', '/?play');
+          await startGame();
+          hud.querySelector<HTMLButtonElement>('[data-act="driver"]')?.focus();
+        };
+        await home.warm();
         loading.hidden = true;
-        (window as unknown as { game: GameT }).game = game;
-        if (import.meta.env.DEV && new URLSearchParams(location.search).has('calibrate')) {
-          await heroDone;
-          const { calibrate } = await import('../scene/footage/Calibrate');
-          calibrate(cinema, cinemaEl);
-        }
       }, 30),
     );
   }
+  // Back from Play to the bag: reload the home view.
+  addEventListener('popstate', () => { if (!bagMode && !new URLSearchParams(location.search).has('play') && !shotMode) location.reload(); });
 </script>

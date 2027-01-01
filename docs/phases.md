@@ -94,3 +94,15 @@ Lucas: "skip the character altogether", plus the speed-run brief (`docs/briefs/s
 - **Drive on the real hole:** carries 271 yd into the first cut, 3 m left of the fairway, and rests in the rough 44 yd from the pin ("44 yards. The 60."). The real fairway turns earlier than the invented one; the terrain was not changed to force the old outcome.
 
 **Measured** (Chrome, Apple M-series, ANGLE/Metal): desktop 1920×1080 at DPR 1, high tier, 60 fps, 1.02–1.15M triangles, 173–213 draws. Desktop 1440×900 at DPR 2, high tier, 60 fps, 1.05–1.10M triangles. Phone 390×844 (emulated), low tier, 60 fps, 143–247k triangles, 76–91 draws. The hole was played start to finish at both sizes (drive, the 60, putt: birdie 3) with no console errors. Frames, overlay and video are in `docs/screenshots/speedrun/`.
+
+## Bag-first, step 1: the home view (2027-01-01)
+
+Lucas: "The golf bag is the site. The course is the backdrop." Priorities and the freeze are in `CLAUDE.md`; frozen-area notes go in `LATER.md`.
+
+- `/` opens on the bag, standing on the first tee in full sun. The look is 85 mm (16.1° vertical FOV) with shallow focus on the bag and the frozen course soft behind it. The sun is the key from the left, with a warm rim from behind right. The bag fills ~73% of the frame height, a little right of centre, with the name and one line at left. `/?play` and `?shot=` go straight to the hole.
+- The bag is a TEMP stand bag at true size (`src/scene/home/BagTemp.ts`, every mesh named `TEMP_*`). It exposes the anchors `towel_ring`, `handle`, `valuables_pocket`, `side_pocket`, `strap` and `club_1`…`club_14`, and every item hangs on an anchor. Items: coin pocket (half unzipped, three coins), pig / Yardley / Odyssey covers, speaker on a carabiner, name tag, yardage book, clubs, Yeti photo. No Yeti model yet: the spot stays empty rather than getting a primitive dog.
+- Click or tap any item: the camera moves in over 0.9 s (one ease), the item fills ~half the frame, and the words sit beside it as HTML. Escape, Back or a click outside returns. Each item has a URL (`/?item=coins`). Hover lifts the item and names it. Scroll, arrow keys and swipes step through the items in the brief's order. Drag turns the bag up to 60° each way with weight and settle. The speaker, tag and towel sway in the course's gust field, and the pig wobbles when the bag turns. The pig's panel has "Take it to the tee", which opens the Play view.
+- Picking: the real meshes are hit first, with enlarged invisible proxies when the pointer misses. All nine items open correctly by click at 1440×900 and by tap at 390×844. A keyboard / screen-reader list of every item appears on keyboard focus.
+- Words: `src/data/bagItems.ts`. Everything Lucas hasn't written is a bracketed draft.
+
+**Measured** (Chrome, Apple M-series): home at 1920×1080 and 1440×900, high tier, 60 fps, 224 draws, ~1.03M triangles. Phone 390×844: low tier, 60 fps, 203 draws (over the 100 phone budget; step 7), 257k triangles. No console errors. Recording: `docs/screenshots/bag/home-step1.mp4` (`node scripts/home-video.mjs`).
