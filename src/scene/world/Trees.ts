@@ -228,6 +228,10 @@ function patchLeafOrWood(s: ShaderLike, u: U, cards: boolean) {
     .replace('#include <map_fragment>', cards ? '#include <map_fragment>\ndiffuseColor.rgb = treeHue(diffuseColor.rgb, vTree.y) * vTree.w * vCrownAO * uTint;' : '#include <map_fragment>\ndiffuseColor.rgb *= mix(vCrownAO, 1.0, 0.4);')
     .replace('#include <alphatest_fragment>', cards ? TREE_ALPHA('vMapUv') : '#include <alphatest_fragment>')
     .replace('#include <opaque_fragment>', cards ? TREE_TRANSMIT : '#include <opaque_fragment>');
+  // Leaf cards carry normals bent out from the crown. A double-sided material flips
+  // them on back faces, which put half of every crown in its own shadow (black
+  // firs). Foliage keeps the crown normal on both faces.
+  if (cards) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal); nonPerturbedNormal = normal;');
 }
 function depthMaterial(u: U, cards: boolean, key: string) {
   const m = new MeshDepthMaterial();
@@ -352,6 +356,39 @@ float impBulge;
   gl_FragDepth = clamp(clip.z / clip.w * 0.5 + 0.5, 0.0, 1.0);
 }
 `;
+/**
+ * Impostor shadows. In the shadow pass cameraPosition is the sun's shadow camera,
+ * so the same billboard code turns the quad to face the sun and picks the atlas
+ * views seen from the sun: the shadow is the scan's own silhouette from there,
+ * joined to the trunk. Alpha test only; no crossfade (the band is a few metres).
+ */
+function impDepthMaterial(u: U) {
+  const m = new MeshDepthMaterial();
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, u);
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', `#include <common>\n${IMP_VERT_PARS}`)
+      .replace('#include <begin_vertex>', `${IMP_NORMAL_V}\n${IMP_BEGIN_V}`);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D uImpAlbedo;
+        uniform float uImpGrid;
+        varying vec4 vImpL01; varying vec2 vImpL2;
+        varying vec4 vImpC01; varying vec2 vImpC2;
+        varying vec3 vImpW;
+        vec2 impUV(vec2 c, vec2 l) { return (c + clamp(l * 0.5 + 0.5, 0.004, 0.996)) / uImpGrid; }`)
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        {
+          float a0 = texture2D(uImpAlbedo, impUV(vImpC01.xy, vImpL01.xy)).a;
+          float a1 = texture2D(uImpAlbedo, impUV(vImpC01.zw, vImpL01.zw)).a;
+          float a2 = texture2D(uImpAlbedo, impUV(vImpC2, vImpL2)).a;
+          if (dot(vImpW, vec3(a0, a1, a2)) < 0.5) discard;
+        }`);
+  };
+  m.customProgramCacheKey = () => 'tree-imp-depth';
+  return m;
+}
+
 function patchImpostor(s: ShaderLike, u: U) {
   Object.assign(s.uniforms, u);
   s.vertexShader = s.vertexShader
@@ -399,7 +436,7 @@ function makeModel(name: string, cap: number): Model {
   const uW: U = { uHeight: { value: 10 }, uBranch: { value: 1 }, uCrown: { value: new Vector4(0, 6, 0, 4) }, uTint: { value: new Vector3(1, 1, 1) } };
   const uC: U = { uTint: uW['uTint']!, uHeight: uW['uHeight']!, uBranch: uW['uBranch']!, uCrown: uW['uCrown']!, uTexSize: { value: 2048 }, uMipScale: { value: 0.25 }, uThick: { value: 0.55 }, uSunI: { value: SKY.sunIrradiance } };
   const uI: U = {
-    uTint: uW['uTint']!, uImpNormal: { value: pixel(128, 128, 255, false) }, uImpCenter: { value: new Vector3(0, 5, 0) }, uImpRadius: { value: 6 }, uImpGrid: { value: 8 },
+    uTint: uW['uTint']!, uImpAlbedo: { value: pixel(255, 255, 255, true) }, uImpNormal: { value: pixel(128, 128, 255, false) }, uImpCenter: { value: new Vector3(0, 5, 0) }, uImpRadius: { value: 6 }, uImpGrid: { value: 8 },
     uImpShade: { value: 0.55 }, uImpRound: { value: 0.35 }, uImpLift: { value: 3 }, uTexSize: { value: 1024 }, uMipScale: { value: 0.25 }, uThick: { value: 0.4 }, uSunI: { value: SKY.sunIrradiance },
   };
   const woodMat = new MeshStandardMaterial({ map: pixel(255, 255, 255, true), normalMap: pixel(128, 128, 255, false), roughness: 0.9, metalness: 0 });
@@ -429,7 +466,8 @@ function makeModel(name: string, cap: number): Model {
   imp.geometry.setAttribute('aTree', impTree);
   imp.instanceMatrix.setUsage(DynamicDrawUsage);
   imp.name = `${name}_impostor`;
-  imp.count = 0; imp.visible = false; imp.castShadow = false; imp.receiveShadow = true;
+  imp.count = 0; imp.visible = false; imp.castShadow = true; imp.receiveShadow = true;
+  imp.customDepthMaterial = impDepthMaterial(uI);
   imp.boundingSphere = new Sphere(new Vector3(), 1);
   return { levels: [level(0), level(1)], imp, impTree, woodMat, cardMat, impMat, uW, uC, uI, loaded: false, tris: [0, 0], trees: new Int32Array(0) };
 }
@@ -492,6 +530,7 @@ async function loadModel(m: Model, name: string, meta: Manifest[string], mobile:
   m.uC['uTexSize']!.value = (cm!.map?.image as { width?: number } | undefined)?.width ?? 2048;
   ia.colorSpace = SRGBColorSpace;
   m.impMat.map = ia;
+  m.uI['uImpAlbedo']!.value = ia;
   m.uI['uImpNormal']!.value = inn;
   m.uI['uTexSize']!.value = (ia.image as { width?: number }).width ?? 1024;
   m.uW['uHeight']!.value = meta.height;
@@ -530,7 +569,7 @@ export function buildTrees(tier: keyof typeof TREE_TIERS) {
   const H0 = 1, H1 = 2;
   // Main-pass triangle budgets for LOD0 and LOD1: in a dense stand the LOD radii shrink
   // (nearest trees keep the detail) rather than the frame blowing through the scene budget.
-  let B0 = mobile ? 40e3 : 110e3, B1 = mobile ? 45e3 : 110e3;
+  let B0 = mobile ? 40e3 : 110e3, B1 = mobile ? 45e3 : 160e3;
   const HB = 128, hist0 = new Float32Array(HB), hist1 = new Float32Array(HB);
   let nearE = near, midE = mid;
   // Per tree: instance matrix (16), crown centre in world space (3), aTree (4).
