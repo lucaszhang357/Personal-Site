@@ -1,6 +1,6 @@
 /** Flag, cup, tee peg, project signs and ball-marker coins. */
 import {
-  CanvasTexture, CircleGeometry, CylinderGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial,
+  BoxGeometry, CanvasTexture, CircleGeometry, CylinderGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial,
   PlaneGeometry, SRGBColorSpace, Vector3, BufferAttribute,
 } from 'three';
 import { YD, pin } from '../../data/hole';
@@ -62,42 +62,81 @@ export function buildTeePeg(at: Vector3) {
   return peg;
 }
 
-function plateTexture(title: string, sub: string) {
+/**
+ * Sign face: painted dark-green board, cream lettering and a thin cream rule,
+ * like a course's hole or yardage board. No pure white anywhere, so under the
+ * sun it reads as paint on wood rather than a blank light panel.
+ */
+function boardTexture(title: string, sub: string) {
+  const W = 1024, H = 512;
   const c = document.createElement('canvas');
-  c.width = 512; c.height = 256;
+  c.width = W; c.height = H;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#f2ead6';
-  g.fillRect(0, 0, 512, 256);
-  g.strokeStyle = '#2a2a26';
-  g.lineWidth = 6;
-  g.strokeRect(10, 10, 492, 236);
-  g.fillStyle = '#1b1f1e';
-  g.font = '600 26px "Libre Franklin", sans-serif';
-  g.fillText(sub.toUpperCase(), 32, 60);
-  g.font = '44px "Sorts Mill Goudy", Georgia, serif';
-  const words = title.split(' ');
-  let line = '', y = 120;
-  for (const w of words) {
-    if (g.measureText(line + w).width > 440) { g.fillText(line, 32, y); line = ''; y += 50; }
-    line += w + ' ';
+  g.fillStyle = '#22382a';
+  g.fillRect(0, 0, W, H);
+  // Faint vertical grain and weathering so the paint isn't a flat swatch.
+  for (let i = 0; i < 220; i++) {
+    g.fillStyle = `rgba(${Math.random() < 0.5 ? '10,20,14' : '70,90,70'},${0.04 + Math.random() * 0.06})`;
+    g.fillRect(Math.random() * W, 0, 1 + Math.random() * 3, H);
   }
-  g.fillText(line, 32, y);
+  g.strokeStyle = '#d9cfb2';
+  g.lineWidth = 6;
+  g.strokeRect(22, 22, W - 44, H - 44);
+  g.fillStyle = '#ddd3b6';
+  // Title wraps to at most three lines; the block (kicker + title) sits centred.
+  let size = 104, lines: string[] = [];
+  for (; size >= 64; size -= 8) {
+    g.font = `${size}px "Sorts Mill Goudy", Georgia, serif`;
+    lines = [];
+    let line = '';
+    for (const w of title.split(' ')) {
+      const next = line ? `${line} ${w}` : w;
+      if (line && g.measureText(next).width > W - 120) { lines.push(line); line = w; } else line = next;
+    }
+    lines.push(line);
+    if (lines.length <= 3) break;
+  }
+  const lead = size * 1.08, kick = 46;
+  let y = (H - (kick + 24 + lines.length * lead)) / 2 + kick;
+  g.font = `600 ${kick}px "Libre Franklin", sans-serif`;
+  g.fillText(sub.toUpperCase(), 60, y);
+  g.font = `${size}px "Sorts Mill Goudy", Georgia, serif`;
+  y += 24;
+  for (const l of lines.slice(0, 3)) { y += lead; g.fillText(l, 60, y - size * 0.22); }
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
+  t.anisotropy = 8;
   return t;
 }
 
-/** A yardage-post style sign. Clicking opens the linked panel. */
+/**
+ * A modest course sign: a painted board between two weathered wood posts.
+ * Physically lit, no glow. Every part carries the link, so clicking any of it
+ * opens the linked panel.
+ */
 export function buildSign(x: number, d: number, title: string, sub: string, href: string) {
   const g = new Group();
   const xm = x * YD, zm = -d * YD;
   g.position.set(xm, heightAt(xm, zm), zm);
-  const post = new Mesh(new CylinderGeometry(0.05, 0.06, 1.6, 8).translate(0, 0.8, 0), new MeshStandardMaterial({ color: '#3b3127', roughness: 0.9 }));
-  const plate = new Mesh(new PlaneGeometry(1.6, 0.8), new MeshStandardMaterial({ map: plateTexture(title, sub), roughness: 0.7, side: DoubleSide }));
-  plate.position.y = 1.9;
-  post.castShadow = plate.castShadow = true;
-  g.add(post, plate);
-  g.traverse((o) => { o.userData['href'] = href; o.userData['label'] = title; });
+  const wood = new MeshStandardMaterial({ color: '#5a4a3a', roughness: 0.9 });
+  const paint = new MeshStandardMaterial({ color: '#22382a', roughness: 0.8 });
+  const face = new MeshStandardMaterial({ map: boardTexture(title, sub), roughness: 0.8 });
+  const bw = 1.4, bh = 0.7, top = 1.55;
+  const postGeo = new BoxGeometry(0.09, top + 0.05, 0.09).translate(0, (top + 0.05) / 2, 0);
+  const posts = [-1, 1].map((s) => {
+    const p = new Mesh(postGeo, wood);
+    p.position.set(s * (bw / 2 - 0.12), 0, -0.07);
+    return p;
+  });
+  // Box faces: +x, -x, +y, -y, +z (front, toward the tee), -z.
+  const board = new Mesh(new BoxGeometry(bw, bh, 0.05), [wood, wood, wood, wood, face, paint]);
+  board.position.y = top - bh / 2;
+  g.add(...posts, board);
+  g.traverse((o) => {
+    o.castShadow = o instanceof Mesh;
+    o.userData['href'] = href;
+    o.userData['label'] = title;
+  });
   return g;
 }
 

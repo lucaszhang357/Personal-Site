@@ -55,7 +55,7 @@ const data: GameData = {
   </noscript>
 
   <div id="hud" class="hud" data-phase="choose" data-view="play">
-    <!-- Top left: the card, then whatever the hole has to say. Kept above 40% height. -->
+    <!-- Top left: the card (with the hole's note as its last line). Kept above 40% height. -->
     <div class="stack">
       <section class="card-box" aria-label="Scorecard">
         <p class="hole">No. 1 <span>Par 4 · 328 yds</span></p>
@@ -63,9 +63,9 @@ const data: GameData = {
           <span>Stroke <b data-strokes>0</b></span>
           <span><b data-to-pin>328</b> yds to pin</span>
         </p>
+        <!-- What the hole has to say, as one line of the card. -->
+        <p class="msg" data-msg aria-live="polite"></p>
       </section>
-
-      <p class="msg" data-msg aria-live="polite"></p>
 
       <section class="caption" data-caption hidden aria-live="polite">
         <button class="x" type="button" aria-label="Close" onclick="this.parentElement.hidden = true">×</button>
@@ -121,6 +121,11 @@ const data: GameData = {
 <style>
   :global(html.shot-mode *) { transition: none !important; animation: none !important; }
   :global(html.shot-mode .grain) { display: none; }
+  /*
+   * Dev only: Astro's dev toolbar docks at the bottom centre, over the ball and
+   * clipped by the viewport. The Play view has no room for it (it never ships).
+   */
+  :global(astro-dev-toolbar) { display: none !important; }
   :global(body.game) {
     overflow: hidden;
     background: #9aa29a;
@@ -193,6 +198,7 @@ const data: GameData = {
     pointer-events: none !important;
   }
   .card-box {
+    max-width: 100%;
     background: rgb(246 239 220 / 0.92);
     color: var(--ink);
     border: 1px solid rgb(185 174 146 / 0.9);
@@ -220,15 +226,17 @@ const data: GameData = {
     margin-top: 0.15rem !important;
     font-size: 0.76rem;
   }
+  /* The note: one compact line under the stats, inside the card. */
   .msg {
-    flex: none;
-    max-width: 100%;
-    background: rgb(27 31 30 / 0.62);
-    color: var(--yeti-white);
-    border-radius: 2px;
-    padding: 0.3rem 0.6rem;
-    font-size: 0.8rem;
-    line-height: 1.35;
+    margin-top: 0.3rem !important;
+    padding-top: 0.25rem;
+    border-top: 1px solid rgb(185 174 146 / 0.7);
+    font-size: 0.72rem;
+    line-height: 1.3;
+    color: var(--ink-soft);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .msg:empty {
     display: none;
@@ -313,7 +321,7 @@ const data: GameData = {
   .controls {
     position: absolute;
     right: var(--hud-edge);
-    bottom: clamp(0.75rem, 2.5vh, 1.5rem);
+    bottom: calc(clamp(0.75rem, 2.5vh, 1.5rem) + env(safe-area-inset-bottom, 0px));
     max-width: min(26rem, calc(50vw - var(--hud-edge) - 0.5rem));
     display: flex;
     flex-direction: column;
@@ -486,6 +494,15 @@ const data: GameData = {
     }
     kbd {
       display: none;
+    }
+    /* Narrow card: the note may take a second line rather than lose its end. */
+    .msg {
+      font-size: 0.68rem;
+      white-space: normal;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
     }
     .pill {
       font-size: 0.84rem;

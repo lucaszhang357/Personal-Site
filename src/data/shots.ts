@@ -2,7 +2,8 @@ import type { Shot } from '../scene/physics/ballFlight';
 
 /**
  * Standard teeing options. The driver numbers are the brief's tested drive.
- * The "3i" is the Adams Super DHy 18° (the driving iron in the bag); its
+ * The second option is the Adams Super DHy 18° (the driving iron in the bag),
+ * labelled "DHy 18°" everywhere (never "3i"); its
  * numbers are an estimate until Lucas gives real launch-monitor figures.
  */
 export const teeShots = {
