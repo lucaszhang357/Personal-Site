@@ -80,3 +80,17 @@ The invented hole is gone. No. 1 is now the 2024 USGS 3DEP scan of Yardley Count
 - **Trees.** One tree per lidar tree top inside the square and off the playing surfaces, paths and buildings, ordered nearest the play line first (so each tier cap keeps the visible ones). Scaled uniformly to the measured height. Conifer where the crown radius is under 0.2 x the height or inside the right of the dogleg (fir/pine model with the nearest crown shape), else `tree_small_02` stretched from 4.4 m to the measured height.
 - **Buildings.** This survey leaves roofs unclassified, so `yardley_scan.py` now finds them (single-return points with no ground return below, planar by the Laplacian test) and writes `buildings.f32` heights. Rectangular houses get walls, a gable and a chimney; the clubhouse is stepped blocks at the measured roof heights.
 - **Drive.** The brief's driver (start -9 deg, aim straight) carries 271 yd and lands in the first cut 3 m left of the fairway, just short-left of the green, and stops in the rough 44 yd from the pin ("44 yards. The 60."). No aim lands in the fairway and stops near 45 yd (+4 deg lands in the fairway and rolls into the front-left bunker), so the default aim stays straight. `npx tsx tools/drive_probe.ts [aim]` repeats the check.
+
+## Speed run: feedback loop, real course, light (2027-01-01)
+
+Lucas: "skip the character altogether", plus the speed-run brief (`docs/briefs/speedrun.md`).
+
+- **Loop.** `?shot=tee|landing|approach|green&freeze=1`, `npm run shot` (four 1920×1080 views beside the target, ~10 s warm), `npm run sweep <setting> <values>`, `src/data/look.json` hot-reloaded (exposure, sun, sky, contrast, saturation, shadows, AO, grass, tree tints). `node scripts/video.mjs` records the full drive in real time.
+- **No golfer, no Yeti.** The golfer model and code are deleted. The island trees are deleted too (savanna shapes).
+- **Light**, chosen from sweeps and measurements: sky backdrop 1.8 (the target's cloud level), sky light 0.8 (sunlit turf to tree shade measured at 4.1:1), exposure 0.97, look saturation 1.1.
+- **Trees.** Impostors re-baked from the scans at 2× (256 px per view) with coverage-preserving mips. They now cast their own silhouette shadows. Leaf cards keep crown normals on back faces, so crowns are no longer half black. Leaf litter sits under every lidar crown.
+- **Camera.** The flight chase rides above the ball and looks toward the landing spot, so the hole stays in frame.
+- **Interface.** The clipped "dock" was Astro's dev toolbar (dev only). The note now sits inside the scorecard, and the signs are painted boards on posts.
+- **Drive on the real hole:** carries 271 yd into the first cut, 3 m left of the fairway, and rests in the rough 44 yd from the pin ("44 yards. The 60."). The real fairway turns earlier than the invented one; the terrain was not changed to force the old outcome.
+
+**Measured** (Chrome, Apple M-series, ANGLE/Metal): desktop 1920×1080 at DPR 1, high tier, 60 fps, 1.02–1.15M triangles, 173–213 draws. Desktop 1440×900 at DPR 2, high tier, 60 fps, 1.05–1.10M triangles. Phone 390×844 (emulated), low tier, 60 fps, 143–247k triangles, 76–91 draws. The hole was played start to finish at both sizes (drive, the 60, putt: birdie 3) with no console errors. Frames, overlay and video are in `docs/screenshots/speedrun/`.
