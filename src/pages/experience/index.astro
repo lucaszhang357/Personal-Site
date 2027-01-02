@@ -6,7 +6,9 @@ const experience = await published('experience');
 ---
 
 <Paper title="Experience" description="Lucas Zhang's experience, kept like a scorecard.">
-  <h1>The card so far</h1>
-  <Scorecard entries={experience} />
-  <p><a href="/#corner">See it on the hole</a></p>
+  <div data-panel-content>
+    <h1>The card so far</h1>
+    <Scorecard entries={experience} />
+    <p class="back-to-hole"><a href="/">Back to the hole</a></p>
+  </div>
 </Paper>

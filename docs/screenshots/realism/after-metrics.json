@@ -1,0 +1,120 @@
+{
+  "desktop/1-bag": {
+    "medianMs": 0.9,
+    "p95Ms": 22.8,
+    "calls": 171,
+    "triangles": 1056437,
+    "tier": "high",
+    "dpr": 1.2,
+    "frameMedianMs": 0.9
+  },
+  "desktop/2-address": {
+    "medianMs": 11.4,
+    "p95Ms": 27.9,
+    "calls": 180,
+    "triangles": 1057525,
+    "tier": "high",
+    "dpr": 1.15,
+    "frameMedianMs": 11.4
+  },
+  "desktop/3-flight": {
+    "medianMs": 13.5,
+    "p95Ms": 29.7,
+    "calls": 102,
+    "triangles": 1131777,
+    "tier": "high",
+    "dpr": 1.5,
+    "frameMedianMs": 13.5
+  },
+  "desktop/4-rest": {
+    "medianMs": 19.4,
+    "p95Ms": 35.5,
+    "calls": 118,
+    "triangles": 1068697,
+    "tier": "high",
+    "dpr": 1.35,
+    "frameMedianMs": 19.4
+  },
+  "desktop/5-green": {
+    "medianMs": 16.7,
+    "p95Ms": 33.5,
+    "calls": 114,
+    "triangles": 1266269,
+    "tier": "high",
+    "dpr": 1.2,
+    "frameMedianMs": 16.7
+  },
+  "desktop/6-map": {
+    "medianMs": 4.6,
+    "p95Ms": 25.1,
+    "calls": 160,
+    "triangles": 1062901,
+    "tier": "high",
+    "dpr": 1,
+    "frameMedianMs": 4.6
+  },
+  "desktop/result": {
+    "phase": "holed",
+    "strokes": 3,
+    "errors": []
+  },
+  "mobile/1-bag": {
+    "medianMs": 3.6,
+    "p95Ms": 5.3,
+    "calls": 100,
+    "triangles": 212770,
+    "tier": "low",
+    "dpr": 1.5,
+    "frameMedianMs": 3.6
+  },
+  "mobile/2-address": {
+    "medianMs": 3.6,
+    "p95Ms": 4.6,
+    "calls": 65,
+    "triangles": 209722,
+    "tier": "low",
+    "dpr": 1.5,
+    "frameMedianMs": 3.6
+  },
+  "mobile/3-flight": {
+    "medianMs": 2.6,
+    "p95Ms": 3.9,
+    "calls": 50,
+    "triangles": 226316,
+    "tier": "low",
+    "dpr": 1.5,
+    "frameMedianMs": 2.6
+  },
+  "mobile/4-rest": {
+    "medianMs": 3.1,
+    "p95Ms": 4.5,
+    "calls": 56,
+    "triangles": 189372,
+    "tier": "low",
+    "dpr": 1.5,
+    "frameMedianMs": 3.1
+  },
+  "mobile/5-green": {
+    "medianMs": 3.4,
+    "p95Ms": 4.5,
+    "calls": 49,
+    "triangles": 188126,
+    "tier": "low",
+    "dpr": 1.5,
+    "frameMedianMs": 3.4
+  },
+  "mobile/6-map": {
+    "medianMs": 3.8,
+    "p95Ms": 5.3,
+    "calls": 98,
+    "triangles": 202816,
+    "tier": "low",
+    "dpr": 1.5,
+    "frameMedianMs": 3.8
+  },
+  "mobile/result": {
+    "phase": "holed",
+    "strokes": 3,
+    "errors": []
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "desktop/bag": {
+    "medianMs": 16.7,
+    "calls": 102,
+    "triangles": 595020,
+    "tier": "high",
+    "dpr": 1,
+    "frameMedianMs": 16.7
+  },
+  "desktop/address": {
+    "medianMs": 16.7,
+    "calls": 105,
+    "triangles": 595168,
+    "tier": "high",
+    "dpr": 1,
+    "frameMedianMs": 16.7
+  },
+  "desktop/errors": [
+    "Failed to load resource: the server responded with a status of 504 (Outdated Optimize Dep)"
+  ],
+  "mobile/bag": {
+    "medianMs": 16.7,
+    "calls": 65,
+    "triangles": 226794,
+    "tier": "low",
+    "dpr": 1.35,
+    "frameMedianMs": 16.7
+  },
+  "mobile/address": {
+    "medianMs": 16.7,
+    "calls": 65,
+    "triangles": 226840,
+    "tier": "low",
+    "dpr": 1.45,
+    "frameMedianMs": 16.7
+  },
+  "mobile/errors": [
+    "Failed to load resource: the server responded with a status of 504 (Outdated Optimize Dep)"
+  ]
+}

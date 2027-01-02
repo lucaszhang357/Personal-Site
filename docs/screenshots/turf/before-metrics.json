@@ -1,0 +1,36 @@
+{
+  "desktop/bag": {
+    "medianMs": 16.7,
+    "calls": 175,
+    "triangles": 1056587,
+    "tier": "high",
+    "dpr": 0.85,
+    "frameMedianMs": 16.7
+  },
+  "desktop/address": {
+    "medianMs": 16.7,
+    "calls": 180,
+    "triangles": 1057525,
+    "tier": "high",
+    "dpr": 1,
+    "frameMedianMs": 16.7
+  },
+  "desktop/errors": [],
+  "mobile/bag": {
+    "medianMs": 16.7,
+    "calls": 100,
+    "triangles": 212770,
+    "tier": "low",
+    "dpr": 1.35,
+    "frameMedianMs": 16.7
+  },
+  "mobile/address": {
+    "medianMs": 16.7,
+    "calls": 65,
+    "triangles": 209722,
+    "tier": "low",
+    "dpr": 1.2,
+    "frameMedianMs": 16.7
+  },
+  "mobile/errors": []
+}

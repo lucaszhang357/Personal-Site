@@ -1,0 +1,167 @@
+{
+ "tree_small_02": {
+  "height": 4.42,
+  "impostor": {
+   "grid": 8,
+   "radius": 2.65,
+   "center": [
+    0.14,
+    2.21,
+    0.77
+   ]
+  },
+  "bytes": {
+   "desktop": {
+    "glb": 1177456,
+    "impostor": 624978,
+    "total": 1802434
+   },
+   "mobile": {
+    "glb": 543588,
+    "impostor": 199445,
+    "total": 743033
+   }
+  },
+  "tris": {
+   "lod0": 15997,
+   "lod1": 4000,
+   "lod0_cards": 9998,
+   "lod0_wood": 5999,
+   "lod1_cards": 2000,
+   "lod1_wood": 2000,
+   "impostor": 2
+  }
+ },
+ "fir_a": {
+  "height": 18.5,
+  "impostor": {
+   "grid": 8,
+   "radius": 11.1,
+   "center": [
+    0.03,
+    9.25,
+    -0.36
+   ]
+  },
+  "bytes": {
+   "desktop": {
+    "glb": 1291716,
+    "impostor": 297862,
+    "total": 1589578
+   },
+   "mobile": {
+    "glb": 737644,
+    "impostor": 108855,
+    "total": 846499
+   }
+  },
+  "tris": {
+   "lod0": 24000,
+   "lod1": 5600,
+   "lod0_cards": 18000,
+   "lod0_wood": 6000,
+   "lod1_cards": 3600,
+   "lod1_wood": 2000,
+   "impostor": 2
+  }
+ },
+ "fir_c": {
+  "height": 14.19,
+  "impostor": {
+   "grid": 8,
+   "radius": 8.52,
+   "center": [
+    0.5,
+    7.1,
+    0.03
+   ]
+  },
+  "bytes": {
+   "desktop": {
+    "glb": 1070200,
+    "impostor": 297528,
+    "total": 1367728
+   },
+   "mobile": {
+    "glb": 662752,
+    "impostor": 109588,
+    "total": 772340
+   }
+  },
+  "tris": {
+   "lod0": 23998,
+   "lod1": 5599,
+   "lod0_cards": 17998,
+   "lod0_wood": 6000,
+   "lod1_cards": 3600,
+   "lod1_wood": 1999,
+   "impostor": 2
+  }
+ },
+ "fir_b": {
+  "height": 13.54,
+  "impostor": {
+   "grid": 8,
+   "radius": 8.12,
+   "center": [
+    0.16,
+    6.77,
+    -0.11
+   ]
+  },
+  "bytes": {
+   "desktop": {
+    "glb": 1237288,
+    "impostor": 335914,
+    "total": 1573202
+   },
+   "mobile": {
+    "glb": 720904,
+    "impostor": 118947,
+    "total": 839851
+   }
+  },
+  "tris": {
+   "lod0": 23999,
+   "lod1": 5599,
+   "lod0_cards": 18000,
+   "lod0_wood": 5999,
+   "lod1_cards": 3600,
+   "lod1_wood": 1999,
+   "impostor": 2
+  }
+ },
+ "pine_a": {
+  "height": 19.98,
+  "impostor": {
+   "grid": 8,
+   "radius": 11.99,
+   "center": [
+    0.29,
+    9.99,
+    -0.36
+   ]
+  },
+  "bytes": {
+   "desktop": {
+    "glb": 1301748,
+    "impostor": 331563,
+    "total": 1633311
+   },
+   "mobile": {
+    "glb": 719456,
+    "impostor": 117473,
+    "total": 836929
+   }
+  },
+  "tris": {
+   "lod0": 23999,
+   "lod1": 5599,
+   "lod0_cards": 18000,
+   "lod0_wood": 5999,
+   "lod1_cards": 3600,
+   "lod1_wood": 1999,
+   "impostor": 2
+  }
+ }
+}

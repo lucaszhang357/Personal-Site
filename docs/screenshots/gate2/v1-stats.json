@@ -1,0 +1,22 @@
+{
+  "desktop": {
+    "medianMs": 16.7,
+    "p95Ms": 16.7,
+    "calls": 77,
+    "triangles": 425872,
+    "tier": "high",
+    "dpr": 0.85,
+    "frameMedianMs": 16.7,
+    "errors": []
+  },
+  "mobile": {
+    "medianMs": 16.7,
+    "p95Ms": 16.8,
+    "calls": 44,
+    "triangles": 99868,
+    "tier": "low",
+    "dpr": 1.35,
+    "frameMedianMs": 16.7,
+    "errors": []
+  }
+}

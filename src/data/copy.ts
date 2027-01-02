@@ -61,10 +61,11 @@ export const states: ScrollState[] = [
 
 /** Top-right nav. Each jumps to a state on the home page, or to a route. */
 export const nav = [
-  { label: 'About', href: '/#bag' },
-  { label: 'Projects', href: '/#fairway' },
-  { label: 'Experience', href: '/#corner' },
+  { label: 'Play', href: '/' },
+  { label: 'About', href: '/guide#bag' },
+  { label: 'Projects', href: '/guide#fairway' },
+  { label: 'Experience', href: '/guide#corner' },
   { label: 'Journal', href: '/journal' },
-  { label: 'Song', href: '/#song' },
-  { label: 'Contact', href: '/#contact' },
+  { label: 'Song', href: '/guide#song' },
+  { label: 'Contact', href: '/guide#contact' },
 ] as const;

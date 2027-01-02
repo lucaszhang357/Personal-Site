@@ -1,267 +1,843 @@
 ---
 import Base from '../layouts/Base.astro';
-import Title from '../ui/Title.astro';
-import Progress from '../ui/Progress.astro';
 import Panel from '../ui/Panel.astro';
-import BagList from '../ui/BagList.astro';
-import Rangefinder from '../ui/Rangefinder.astro';
-import Scorecard from '../ui/Scorecard.astro';
-import Markers from '../ui/Markers.astro';
-import SongPlayer from '../ui/SongPlayer.astro';
-import { states, about, contact, type StateId } from '../data/copy';
-import { published, fmtDate } from '../lib/content';
+import { published } from '../lib/content';
+import type { GameData } from '../scene/Game';
+import { footage } from '../data/footage';
 
-const projects = (await published('projects')).sort((a, b) => +b.data.date - +a.data.date);
-const experience = await published('experience');
+const hero = footage['01-tee'];
+const projects = await published('projects');
 const markers = await published('markers');
-const posts = (await published('blog')).sort((a, b) => +b.data.date - +a.data.date).slice(0, 3);
-const song = (await published('songs')).sort((a, b) => b.data.month.localeCompare(a.data.month))[0];
-
-const S = Object.fromEntries(states.map((s) => [s.id, s])) as Record<StateId, (typeof states)[number]>;
-const attrs = (id: StateId) => ({
-  id,
-  'data-state': id,
-  'data-along': String(S[id].along),
-  style: `--vh:${S[id].vh}`,
-  'aria-label': S[id].heading ? undefined : S[id].name,
-});
+const data: GameData = {
+  projects: projects.map((p) => ({ slug: p.id, title: p.data.title, status: p.data.status, target: p.data.target })),
+  markers: markers.map((m) => ({ title: m.data.title, story: m.data.story, coin: m.data.coin, position: m.data.position })),
+};
 ---
 
-<Base home bodyClass="home">
-  <!-- 0. Load. From Phase 3 the fill progress is the sun rising behind a ball on a tee. -->
-  <section class="state state-load" {...attrs('load')}>
-    <div class="hold">
-      <p class="eyebrow">No. 1 · Par 4 · 328 yards</p>
-      <div class="choices">
-        <a class="btn" href="#tee" data-sound="on">Walk the hole</a>
-        <a class="btn" href="#tee" data-sound="off">Walk it without sound</a>
-      </div>
-    </div>
-  </section>
+<Base home bodyClass="game" description="Play the first hole at Yardley with Lucas Zhang's bag. Pick the driver or the Adams Super DHy, hit it, and find his projects, experience and journal around the course.">
+  <h1 class="sr-only">Lucas Zhang: play No. 1</h1>
+  <canvas id="hole" aria-hidden="true"></canvas>
+  <div id="home" class="home" hidden></div>
 
-  <section class="state state-tee" {...attrs('tee')} aria-labelledby="tee-title">
-    <div class="hold">
-      <Title as="h1" id="tee-title" text={S.tee.heading!} />
-      <p class="sub">{S.tee.sub}</p>
-    </div>
-  </section>
+  <!-- Photoreal footage at the hero moments (empty until Lucas's clips are encoded). -->
+  <div id="cinema" class="cinema" data-clip={hero ? '01-tee' : undefined} hidden={!hero}>
+    <img data-still alt="" decoding="async" fetchpriority="high"
+      src={hero?.still.desktop}
+      srcset={hero ? `${hero.still.mobile} 1280w, ${hero.still.desktop} 1920w` : undefined}
+      sizes="100vw" hidden={!hero} />
+    <video aria-hidden="true" muted playsinline disablepictureinpicture></video>
+    <video aria-hidden="true" muted playsinline disablepictureinpicture></video>
+    <canvas data-overlay aria-hidden="true"></canvas>
+    <div class="fog" data-fog></div>
+    {hero && (
+      <section class="hero" data-hero aria-labelledby="hero-title">
+        <h2 id="hero-title">Lucas Zhang</h2>
+        <p>Student, builder, 1st tee at Yardley.</p>
+        <button class="pill hero-go" type="button" data-hero-go>Walk onto the tee</button>
+      </section>
+    )}
+    <button class="pill ghost skip" type="button" data-skip hidden>Skip <kbd>Esc</kbd></button>
+  </div>
+  <div class="grain" aria-hidden="true"></div>
 
-  <section class="state state-yeti" {...attrs('yeti')} aria-labelledby="yeti-title">
-    <div class="hold">
-      <Title id="yeti-title" text={S.yeti.heading!} />
-      <p class="sub">{S.yeti.sub}</p>
-    </div>
-  </section>
+  <div class="loading" data-loading>
+    <p>Setting the bag down…</p>
+  </div>
 
-  <section class="state state-bag" {...attrs('bag')} aria-labelledby="bag-title">
-    <div class="hold wide">
-      <div id="about" class="about">
-        <Title id="bag-title" text={S.bag.heading!} />
-        <p>
-          {about.school}, class of {about.classOf}. From {about.from}.
+  <div class="fallback" data-fallback hidden>
+    <p>This browser can't draw the 3D hole.</p>
+    <p><a class="btn" href="/guide">Walk it as a page instead</a></p>
+  </div>
+  <noscript>
+    <div class="fallback">
+      <p>The hole needs JavaScript to play.</p>
+      <p><a class="btn" href="/guide">Walk it as a page instead</a></p>
+    </div>
+  </noscript>
+
+  <div id="hud" class="hud" data-phase="choose" data-view="play">
+    <!-- Top left: the card (with the hole's note as its last line). Kept above 40% height. -->
+    <div class="stack">
+      <section class="card-box" aria-label="Scorecard">
+        <p class="hole">No. 1 <span>Par 4 · 328 yds</span></p>
+        <p class="stats">
+          <span>Stroke <b data-strokes>0</b></span>
+          <span><b data-to-pin>328</b> yds to pin</span>
         </p>
-        <p class="prompt">{about.body}</p>
+        <!-- What the hole has to say, as one line of the card. -->
+        <p class="msg" data-msg aria-live="polite"></p>
+      </section>
+
+      <section class="caption" data-caption hidden aria-live="polite">
+        <button class="x" type="button" aria-label="Close" onclick="this.parentElement.hidden = true">×</button>
+        <h2 data-cap-title></h2>
+        <p class="spec" data-cap-spec></p>
+        <p data-cap-line></p>
+      </section>
+    </div>
+
+    <!-- Top right: the plan of the hole, with the aim line and landing spot. -->
+    <figure class="minimap" data-minimap>
+      <canvas data-minimap-canvas role="img" aria-label="Plan of No. 1."></canvas>
+    </figure>
+
+    <p class="tip" data-tip hidden></p>
+
+    <!-- Bottom right: club, aim, hit. Everything else lives in More. -->
+    <section class="controls" aria-label="Shot controls">
+      <p class="club" data-club></p>
+      <div class="row tee-row">
+        <button class="pill" type="button" data-act="driver" aria-pressed="false" aria-keyshortcuts="1">Driver <kbd>1</kbd></button>
+        <button class="pill" type="button" data-act="dhy" aria-pressed="false" aria-keyshortcuts="2">DHy 18° <kbd>2</kbd></button>
       </div>
-      <h3 class="sr-only">The bag</h3>
-      <BagList />
-    </div>
-  </section>
-
-  <section class="state state-shot" {...attrs('shot')} aria-labelledby="shot-title">
-    <div class="hold">
-      <Title id="shot-title" text={S.shot.heading!} />
-      <p class="sub">Driver, 162 mph off the face, a slight fade to the inside of the dogleg.</p>
-    </div>
-  </section>
-
-  <section class="state state-fairway" {...attrs('fairway')} aria-labelledby="fairway-title">
-    <div class="hold wide">
-      <span id="projects" class="anchor"></span>
-      <Title id="fairway-title" text={S.fairway.heading!} />
-      <Rangefinder entries={projects} />
-    </div>
-  </section>
-
-  <section class="state state-corner" {...attrs('corner')} aria-labelledby="corner-title">
-    <div class="hold wide">
-      <span id="experience" class="anchor"></span>
-      <Title id="corner-title" text={S.corner.heading!} />
-      <Scorecard entries={experience} />
-    </div>
-  </section>
-
-  <section class="state state-pitch" {...attrs('pitch')} aria-labelledby="pitch-title">
-    <div class="hold">
-      <Title id="pitch-title" text={S.pitch.heading!} />
-    </div>
-  </section>
-
-  <section class="state state-green" {...attrs('green')} aria-labelledby="green-title">
-    <div class="hold wide">
-      <Title id="green-title" text={S.green.heading!} />
-      <Markers entries={markers} />
-    </div>
-  </section>
-
-  <section class="state state-porch" {...attrs('porch')} aria-labelledby="porch-title">
-    <div class="hold wide">
-      <Title id="porch-title" text={S.porch.heading!} />
-      <div class="porch-grid">
-        <section aria-labelledby="journal-title">
-          <h3 id="journal-title"><a href="/journal">Journal</a></h3>
-          {posts.length === 0 && <p class="prompt">Nothing written yet.</p>}
-          <ul class="posts">
-            {
-              posts.map((p) => (
-                <li>
-                  <a href={`/journal/${p.id}`}>{p.data.title}</a>
-                  <time datetime={p.data.date.toISOString()}>{fmtDate(p.data.date)}</time>
-                </li>
-              ))
-            }
+      <div class="row aim-row">
+        <button class="pill" type="button" data-act="aim-left" aria-label="Aim left" aria-keyshortcuts="ArrowLeft">◀</button>
+        <span class="aim" data-aim>Straight</span>
+        <button class="pill" type="button" data-act="aim-right" aria-label="Aim right" aria-keyshortcuts="ArrowRight">▶</button>
+      </div>
+      <div class="row go-row">
+        <button class="pill ghost to-play" type="button" data-act="play" aria-keyshortcuts="Escape">Back to the shot <kbd>Esc</kbd></button>
+        <div class="more">
+          <button class="pill ghost more-btn" type="button" data-more aria-expanded="false" aria-controls="hud-menu">More</button>
+          <ul class="menu" id="hud-menu" data-menu aria-label="More" hidden>
+            <li class="back-bag"><button type="button" data-act="bag">Back to the bag</button></li>
+            <li><button type="button" data-act="look" aria-pressed="false" aria-keyshortcuts="L">Look around <kbd>L</kbd></button></li>
+            <li><button type="button" data-act="map" aria-pressed="false" aria-keyshortcuts="M">Map <kbd>M</kbd></button></li>
+            <li><button type="button" data-act="retee" aria-keyshortcuts="R">Re-tee <kbd>R</kbd></button></li>
+            <li><a href="/guide">Read it as a page</a></li>
           </ul>
-        </section>
-        <section id="song" aria-labelledby="song-title">
-          <h3 id="song-title">Song of the month</h3>
-          <SongPlayer song={song} />
-        </section>
-        <section id="contact" aria-labelledby="contact-title">
-          <h3 id="contact-title">Contact</h3>
-          {
-            contact.links.length ? (
-              <ul class="posts">
-                {contact.links.map((l) => (
-                  <li>
-                    <a href={l.href}>{l.label}</a>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p class="prompt">{contact.prompt}</p>
-            )
-          }
-        </section>
+        </div>
+        <button class="pill hit" type="button" data-act="hit" disabled aria-keyshortcuts="Space">Hit it</button>
       </div>
-    </div>
-  </section>
+    </section>
+  </div>
+
+  <script type="application/json" id="game-data" set:html={JSON.stringify(data)} />
 
   <Fragment slot="after">
-    <Progress />
     <Panel />
   </Fragment>
 </Base>
 
 <style>
-  /* Plain styling. Each state carries a tone that previews the colour arc:
-     silver fog at the tee, warm by the green, dusk on the porch. */
-  .state {
-    position: relative;
-    min-height: calc(var(--vh) * 1vh);
-    padding: 6rem var(--gutter) 4rem;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    background: var(--tone);
-    color: var(--ink);
+  .home { position: fixed; inset: 0; z-index: 3; touch-action: none; }
+  :global(.home-canvas) { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  :global(.home-ui) { position: absolute; inset: 0; pointer-events: none; font-family: var(--sans, 'Libre Franklin', system-ui, sans-serif); color: #f6f3ec; }
+  :global(.home-ui a), :global(.home-ui button) { pointer-events: auto; }
+  :global(.home-title) { position: absolute; left: clamp(20px, 5vw, 72px); top: 50%; transform: translateY(-50%); max-width: 28ch; text-shadow: 0 1px 12px rgb(0 0 0 / 0.35); }
+  :global(.home-title h1) { font-family: var(--serif, 'Sorts Mill Goudy', Georgia, serif); font-weight: 400; font-size: clamp(34px, 4.4vw, 64px); line-height: 1; margin: 0 0 0.4em; }
+  :global(.home-title p) { font-size: clamp(14px, 1.15vw, 17px); line-height: 1.45; margin: 0; }
+  :global(.home-ui .home-title), :global(.home-ui .home-hint) { transition: opacity 0.4s; }
+  :global(.home-ui.is-open .home-title), :global(.home-ui.is-open .home-hint) { opacity: 0; }
+  :global(.home-items ul) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; padding: 0; }
+  :global(.home-items ul:has(:focus-visible)) { position: absolute; left: 20px; bottom: 56px; width: auto; height: auto; clip-path: none; list-style: none; background: rgb(20 20 18 / 0.82); padding: 10px 14px; border-radius: 10px; display: grid; gap: 4px; }
+  :global(.home-items button) { font: inherit; font-size: 14px; color: inherit; background: none; border: 0; text-align: left; padding: 2px 0; cursor: pointer; }
+  :global(.home-panel) { pointer-events: auto; position: absolute; right: clamp(16px, 4vw, 64px); top: 50%; transform: translateY(-50%); width: min(34ch, 38vw); background: rgb(22 22 20 / 0.78); backdrop-filter: blur(6px); border-radius: 14px; padding: 22px 24px; line-height: 1.5; font-size: 15px; outline: none; }
+  :global(.home-panel h2) { font-family: var(--serif, 'Sorts Mill Goudy', Georgia, serif); font-weight: 400; font-size: 26px; line-height: 1.15; margin: 0.15em 0 0.5em; }
+  :global(.home-opens) { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.7; margin: 0; }
+  :global(.home-panel .draft) { color: #e9d9a6; font-style: italic; }
+  :global(.home-links) { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  :global(.home-links a) { color: #f6f3ec; }
+  :global(.home-play), :global(.home-back) { font: inherit; border-radius: 999px; padding: 8px 16px; cursor: pointer; border: 1px solid rgb(246 243 236 / 0.5); background: none; color: inherit; }
+  :global(.home-play) { background: #b3261e; border-color: #b3261e; color: #fff; }
+  :global(.home-back) { margin-top: 10px; font-size: 13px; }
+  :global(.home-back kbd) { font-size: 11px; opacity: 0.7; margin-left: 4px; }
+  :global(.home-tip) { position: absolute; left: 0; top: 0; background: rgb(20 20 18 / 0.8); padding: 5px 10px; border-radius: 6px; font-size: 13px; white-space: nowrap; }
+  :global(.home-hint) { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); font-size: 12px; opacity: 0.75; margin: 0; text-shadow: 0 1px 8px rgb(0 0 0 / 0.5); white-space: nowrap; }
+  @media (max-width: 720px) {
+    :global(.home-title) { top: 64px; transform: none; left: 18px; right: 18px; }
+    :global(.home-title h1) { font-size: 30px; margin-bottom: 0.25em; }
+    :global(.home-title p) { font-size: 13px; }
+    :global(.home-panel) { left: 12px; right: 12px; top: auto; bottom: 12px; transform: none; width: auto; max-height: 46vh; overflow: auto; padding: 16px 18px; }
+    :global(.home-hint) { display: none; }
   }
-  .hold {
-    position: sticky;
-    top: 5rem;
-    max-width: 38rem;
+  :global(html.shot-mode *) { transition: none !important; animation: none !important; }
+  :global(html.shot-mode .grain) { display: none; }
+  /*
+   * Dev only: Astro's dev toolbar docks at the bottom centre, over the ball and
+   * clipped by the viewport. The Play view has no room for it (it never ships).
+   */
+  :global(astro-dev-toolbar) { display: none !important; }
+  :global(body.game) {
+    overflow: hidden;
+    background: #9aa29a;
+    --header-bg: transparent;
+    --header-ink: #15191a;
   }
-  .hold.wide {
-    position: static;
-    max-width: 64rem;
+  :global(body.game .site-header) {
+    text-shadow: 0 0 6px rgb(255 255 255 / 0.55);
   }
-  .sub {
-    font-family: var(--display);
-    font-size: clamp(1.25rem, 2.4vw, 1.6rem);
-    font-style: italic;
+  #hole {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    display: block;
+    touch-action: none;
   }
-  .eyebrow {
-    font-size: 0.8rem;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-  }
-  .choices {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-  }
-  .anchor {
-    position: relative;
-    top: -5rem;
-  }
-  .about {
-    margin-bottom: 2rem;
-  }
-
-  .state-load { --tone: #c3c6c5; }
-  .state-tee { --tone: #c9cccb; }
-  .state-yeti { --tone: #cdcfcb; }
-  .state-bag { --tone: #d2d2cb; }
-  .state-shot { --tone: #d6d4c8; }
-  .state-fairway { --tone: #d6dbc6; }
-  .state-corner { --tone: #dcdcc4; }
-  .state-pitch { --tone: #e2dcc0; }
-  .state-green { --tone: #e6dfc2; }
-  .state-porch {
-    --tone: #1f2431;
-    --ink: #efe6d2;
-    --ink-soft: #c9c0ad;
-  }
-  .state-porch :global(.btn:hover) {
-    border-color: var(--rbz-green);
-  }
-
-  .porch-grid {
+  .loading,
+  .fallback {
+    position: fixed;
+    inset: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-    gap: 2.5rem;
+    place-content: center;
+    text-align: center;
+    background: #c9cccb;
+    font-family: var(--display);
+    font-size: 1.5rem;
+    z-index: 5;
   }
-  .posts {
-    list-style: none;
-    padding: 0;
+  .loading[hidden],
+  .fallback[hidden] {
+    display: none;
+  }
+
+  /*
+   * Layout keeps the play clear: the golfer (left 25-50% of width, 40-95% of
+   * height), the ball (centre) and the landing area (upper middle). Top left
+   * and top right hold small cards; the controls sit bottom right.
+   */
+  .hud {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 10;
+    color: #fbf8f1;
+    font-size: 0.9rem;
+    --hud-top: 3.5rem;
+    --hud-edge: clamp(0.75rem, 2.2vw, 2rem);
+    --map-w: clamp(5.5rem, 9vw, 8.5rem);
+  }
+  .hud > *,
+  .stack > * {
+    pointer-events: auto;
+  }
+  .hud p {
     margin: 0;
   }
-  .posts li {
-    display: grid;
-    padding: 0.35rem 0;
+  .stack {
+    position: absolute;
+    top: var(--hud-top);
+    left: var(--hud-edge);
+    width: min(19rem, calc(100vw - 2 * var(--hud-edge) - var(--map-w) - 0.75rem));
+    max-height: calc(40vh - var(--hud-top));
+    max-height: calc(40dvh - var(--hud-top));
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.4rem;
+    pointer-events: none !important;
   }
-  .posts a {
-    min-height: 24px;
+  .card-box {
+    max-width: 100%;
+    background: rgb(246 239 220 / 0.92);
+    color: var(--ink);
+    border: 1px solid rgb(185 174 146 / 0.9);
+    border-radius: 2px;
+    padding: 0.4rem 0.65rem 0.45rem;
+    font-variant-numeric: tabular-nums;
+    flex: none;
   }
-  .posts time {
-    font-size: 0.85rem;
+  .hole {
+    font-family: var(--display);
+    font-size: 1.05rem;
+    line-height: 1.15;
+  }
+  .hole span {
+    font-family: var(--text);
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-left: 0.35rem;
     color: var(--ink-soft);
+  }
+  .stats {
+    display: flex;
+    gap: 0.75rem;
+    margin-top: 0.15rem !important;
+    font-size: 0.76rem;
+  }
+  /* The note: one compact line under the stats, inside the card. */
+  .msg {
+    margin-top: 0.3rem !important;
+    padding-top: 0.25rem;
+    border-top: 1px solid rgb(185 174 146 / 0.7);
+    font-size: 0.72rem;
+    line-height: 1.3;
+    color: var(--ink-soft);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .msg:empty {
+    display: none;
+  }
+  .tip {
+    position: fixed;
+    left: 0;
+    top: 0;
+    pointer-events: none !important;
+    background: var(--ink);
+    color: var(--yeti-white);
+    padding: 0.3rem 0.6rem;
+    font-size: 0.8rem;
+    border-radius: 3px;
+    white-space: nowrap;
+  }
+  .tip[hidden],
+  .caption[hidden],
+  .menu[hidden] {
+    display: none;
+  }
+  .caption {
+    position: relative;
+    min-height: 0;
+    overflow: auto;
+    max-width: 100%;
+    background: rgb(246 239 220 / 0.94);
+    color: var(--ink);
+    border: 1px solid rgb(185 174 146 / 0.9);
+    border-radius: 2px;
+    padding: 0.5rem 0.7rem 0.6rem;
+    font-size: 0.8rem;
+    line-height: 1.4;
+  }
+  .caption h2 {
+    font-size: 1.05rem;
+    margin: 0 2.25rem 0.15rem 0;
+  }
+  .caption .spec {
+    font-size: 0.72rem;
+    color: var(--ink-soft);
+    margin-bottom: 0.3rem !important;
+  }
+  .caption .x {
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-size: 1.2rem;
+    cursor: pointer;
+  }
+
+  /* ---------- mini-map ---------- */
+  .minimap {
+    position: absolute;
+    top: var(--hud-top);
+    right: var(--hud-edge);
+    margin: 0;
+    width: var(--map-w);
+    aspect-ratio: 144 / 350;
+    max-height: calc(40vh - var(--hud-top));
+    max-height: calc(40dvh - var(--hud-top));
+    background: rgb(246 239 220 / 0.9);
+    border: 1px solid rgb(185 174 146 / 0.9);
+    border-radius: 2px;
+    pointer-events: none !important;
+  }
+  .minimap canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .hud[data-view='map'] .minimap {
+    display: none;
+  }
+
+  /* ---------- controls, bottom right ---------- */
+  .controls {
+    position: absolute;
+    right: var(--hud-edge);
+    bottom: calc(clamp(0.75rem, 2.5vh, 1.5rem) + env(safe-area-inset-bottom, 0px));
+    max-width: min(26rem, calc(50vw - var(--hud-edge) - 0.5rem));
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.4rem;
+    text-align: right;
+  }
+  .club {
+    font-size: 0.78rem;
+    letter-spacing: 0.03em;
+    background: rgb(27 31 30 / 0.62);
+    padding: 0.2rem 0.55rem;
+    border-radius: 2px;
+  }
+  .club:empty {
+    display: none;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.4rem;
+    align-items: center;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 0.95rem;
+    border-radius: 999px;
+    border: 1px solid #1b1f1e;
+    background: var(--yeti-white);
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.86rem;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .pill:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 2px var(--rbz-green);
+  }
+  .pill[aria-pressed='true'] {
+    background: var(--ink);
+    color: var(--yeti-white);
+  }
+  .pill:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .pill.ghost {
+    background: rgb(27 31 30 / 0.72);
+    color: var(--yeti-white);
+    border-color: rgb(246 241 231 / 0.5);
+    font-size: 0.8rem;
+  }
+  .pill.hit {
+    background: var(--flag-red);
+    color: #fff;
+    border-color: #7d1d18;
+    font-weight: 600;
+    padding: 0 1.4rem;
+  }
+  .aim {
+    min-width: 5.5rem;
+    text-align: center;
+    font-size: 0.82rem;
+    background: rgb(27 31 30 / 0.62);
+    padding: 0.2rem 0.5rem;
+    border-radius: 2px;
+  }
+  kbd {
+    font: inherit;
+    font-size: 0.7rem;
+    opacity: 0.7;
+    border: 1px solid currentColor;
+    border-radius: 3px;
+    padding: 0 0.25rem;
+  }
+
+  /* The More popover: opens up and to the left of its button. */
+  .more {
+    position: relative;
+  }
+  .more-btn[aria-expanded='true'] {
+    background: var(--ink);
+  }
+  .menu {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 0.4rem);
+    min-width: 12.5rem;
+    margin: 0;
+    padding: 0.3rem 0;
+    list-style: none;
+    z-index: 1;
+    background: var(--card);
+    color: var(--ink);
+    border: 1px solid rgb(185 174 146 / 0.9);
+    border-radius: 3px;
+    box-shadow: 0 10px 24px -14px rgb(0 0 0 / 0.5);
+    text-align: left;
+  }
+  .menu button,
+  .menu a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 0.9rem;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 0.86rem;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .menu button:hover,
+  .menu a:hover,
+  .menu button:focus-visible,
+  .menu a:focus-visible {
+    background: rgb(27 31 30 / 0.08);
+  }
+  .menu button[aria-pressed='true']::after {
+    content: 'on';
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+  }
+  .menu button[aria-pressed='true'] kbd {
+    display: none;
+  }
+
+  /* Show only what fits the moment. */
+  .hud:not([data-phase='address']) .aim-row {
+    display: none;
+  }
+  .hud:not([data-phase='choose']):not([data-phase='address']) .tee-row {
+    display: none;
+  }
+  .hud:not([data-phase='address']) .back-bag {
+    display: none;
+  }
+  .hud[data-phase='choose'] .hit {
+    display: none;
+  }
+  .hud[data-phase='flight'] .hit {
+    visibility: hidden;
+  }
+  /* The scorecard note already asks for a club; the line here is for the chosen one. */
+  .hud[data-phase='choose'] .club {
+    display: none;
+  }
+  .hud[data-view='play'] .to-play {
+    display: none;
   }
 
   @media (max-width: 720px) {
-    .state {
-      padding-top: 5rem;
-      justify-content: flex-end;
+    .hud {
+      --hud-top: 3.1rem;
+      --hud-edge: 0.75rem;
+      --map-w: 5.25rem;
     }
+    kbd {
+      display: none;
+    }
+    /* Narrow card: the note may take a second line rather than lose its end. */
+    .msg {
+      font-size: 0.68rem;
+      white-space: normal;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+    }
+    .pill {
+      font-size: 0.84rem;
+      padding: 0 0.8rem;
+    }
+    .pill.hit {
+      padding: 0 1.1rem;
+    }
+    .aim {
+      display: none;
+    }
+    .controls {
+      max-width: calc(50vw - var(--hud-edge));
+    }
+  }
+
+  /* ---------- photoreal footage ---------- */
+  .cinema {
+    position: fixed;
+    inset: 0;
+    z-index: 8;
+    overflow: hidden;
+    background: #c9cccb;
+  }
+  .cinema[hidden] {
+    display: none;
+  }
+  .cinema img,
+  .cinema video,
+  .cinema canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .cinema img[hidden] {
+    display: none;
+  }
+  .cinema video {
+    opacity: 0;
+  }
+  .cinema canvas {
+    pointer-events: none;
+  }
+  .fog {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition-property: opacity;
+    transition-timing-function: ease-in-out;
+    background:
+      radial-gradient(120% 80% at 70% 60%, rgb(214 216 213 / 0.96), rgb(190 195 193 / 0.98) 60%, rgb(172 178 177));
+  }
+  .hero {
+    position: absolute;
+    top: clamp(5rem, 16vh, 10rem);
+    left: var(--gutter);
+    max-width: 30rem;
+    color: var(--ink);
+  }
+  .hero h2 {
+    font-size: clamp(2.6rem, 6vw, 4.5rem);
+    line-height: 1;
+    margin: 0 0 0.6rem;
+    font-weight: 400;
+  }
+  .hero p {
+    font-size: 1.05rem;
+    margin: 0 0 1.4rem;
+  }
+  .skip {
+    position: absolute;
+    right: var(--gutter);
+    bottom: 1rem;
+  }
+  .skip[hidden] {
+    display: none;
+  }
+  :global(body.cinema-on) .hud {
+    visibility: hidden;
+  }
+
+  /*
+   * Film grain over the footage (hero). In Play view it drops to a trace:
+   * heavy grain over the live hole is out.
+   */
+  .grain {
+    position: fixed;
+    inset: -50%;
+    z-index: 9;
+    pointer-events: none;
+    opacity: 0.025;
+    mix-blend-mode: overlay;
+    background-size: 256px 256px;
+  }
+  :global(body.cinema-on) .grain {
+    opacity: 0.1;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .grain {
+      animation: grain 0.333s steps(1) infinite;
+    }
+  }
+  @keyframes grain {
+    0% { transform: translate(0, 0); }
+    12.5% { transform: translate(-7%, 4%); }
+    25% { transform: translate(5%, -9%); }
+    37.5% { transform: translate(-11%, -3%); }
+    50% { transform: translate(9%, 8%); }
+    62.5% { transform: translate(-4%, 11%); }
+    75% { transform: translate(12%, -6%); }
+    87.5% { transform: translate(-9%, -10%); }
   }
 </style>
 
 <script>
-  // "Walk the hole" turns sound on, "without sound" keeps it off.
-  document.querySelectorAll<HTMLAnchorElement>('[data-sound]').forEach((a) => {
-    a.addEventListener('click', () => {
-      document.dispatchEvent(new CustomEvent('sound-set', { detail: { on: a.dataset['sound'] === 'on' } }));
-    });
+  // The 3D hole (three, the post chain) loads after first paint, as its own chunk.
+  import type { Game as GameT, GameData } from '../scene/Game';
+  import { Cinema } from '../scene/footage/Cinema';
+
+  const canvas = document.querySelector<HTMLCanvasElement>('#hole')!;
+  const hud = document.querySelector<HTMLElement>('#hud')!;
+  const loading = document.querySelector<HTMLElement>('[data-loading]')!;
+  const data = JSON.parse(document.querySelector('#game-data')!.textContent || '{}') as GameData;
+  const cinemaEl = document.querySelector<HTMLElement>('#cinema')!;
+  const cinema = new Cinema(cinemaEl);
+  const skipBtn = cinemaEl.querySelector<HTMLButtonElement>('[data-skip]')!;
+  const playable = (() => {
+    try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; }
+  })();
+
+  // Film grain: one noise tile, jumped around at 24 fps.
+  {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const g = c.getContext('2d')!;
+    const img = g.createImageData(256, 256);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = 128 + (Math.random() + Math.random() + Math.random() - 1.5) * 90;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    document.querySelector<HTMLElement>('.grain')!.style.backgroundImage = `url(${c.toDataURL()})`;
+  }
+
+  type MapState = import('../ui/MiniMap').MapState;
+  type MiniMapT = import('../ui/MiniMap').MiniMap;
+
+  // The More popover: a disclosure. Esc or a pick closes it and hands focus
+  // back to its button; the game's shortcuts work whether it is open or not.
+  const moreBtn = hud.querySelector<HTMLButtonElement>('[data-more]')!;
+  const menu = hud.querySelector<HTMLElement>('[data-menu]')!;
+  const items = () =>
+    Array.from(menu.querySelectorAll<HTMLElement>('button, a')).filter((el) => el.getClientRects().length > 0);
+  const setMenu = (open: boolean, focus: 'first' | 'button' | null = null) => {
+    menu.hidden = !open;
+    moreBtn.setAttribute('aria-expanded', String(open));
+    if (focus === 'first') items()[0]?.focus();
+    if (focus === 'button') moreBtn.focus();
+  };
+  moreBtn.addEventListener('click', (e) => {
+    const open = !!menu.hidden;
+    // Keyboard activation (detail 0) moves focus in; a pointer click leaves it on the button.
+    setMenu(open, open && e.detail === 0 ? 'first' : null);
+  });
+  menu.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).closest('button, a')) setMenu(false, 'button');
+  });
+  menu.addEventListener('keydown', (e) => {
+    const list = items();
+    const i = list.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = list.length;
+      list[(i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n]?.focus();
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      list[e.key === 'Home' ? 0 : list.length - 1]?.focus();
+    }
+  });
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || menu.hidden) return;
+    // Close the popover first; the next Esc reaches the game (back to the shot).
+    e.stopImmediatePropagation();
+    setMenu(false, menu.contains(document.activeElement) ? 'button' : null);
+  }, true);
+  hud.addEventListener('focusout', (e) => {
+    const to = e.relatedTarget as Node | null;
+    if (!menu.hidden && to && !menu.contains(to) && to !== moreBtn) setMenu(false);
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (!menu.hidden && !(e.target as HTMLElement).closest('.more')) setMenu(false);
   });
 
-  // Header and progress ink follow the scene: light ink on the dusk porch.
-  const porch = document.querySelector('#porch');
-  if (porch && 'IntersectionObserver' in window) {
-    new IntersectionObserver(
-      ([e]) => {
-        const dark = !!e && e.isIntersecting;
-        document.body.style.setProperty('--header-ink', dark ? '#efe6d2' : '');
-        document.body.style.setProperty('--header-bg', dark ? '#1f2431' : '');
-      },
-      { rootMargin: '0px 0px -90% 0px' },
-    ).observe(porch);
+  /** Mirrors the view into the menu's toggles, and keeps the mini-map live. */
+  function wireHud(game: GameT, map: MiniMapT) {
+    const look = menu.querySelector<HTMLElement>('[data-act="look"]')!;
+    const mapBtn = menu.querySelector<HTMLElement>('[data-act="map"]')!;
+    const mapCanvas = hud.querySelector<HTMLCanvasElement>('[data-minimap-canvas]')!;
+    const syncView = () => {
+      look.setAttribute('aria-pressed', String(hud.dataset['view'] === 'look'));
+      mapBtn.setAttribute('aria-pressed', String(hud.dataset['view'] === 'map'));
+    };
+    new MutationObserver(syncView).observe(hud, { attributes: true, attributeFilter: ['data-view'] });
+    syncView();
+
+    const live = game as GameT & { mapState?: () => MapState };
+    let label = '';
+    let labelAt = 0;
+    const tick = (now: number) => {
+      requestAnimationFrame(tick);
+      if (document.hidden || hud.dataset['view'] === 'map' || document.body.classList.contains('cinema-on')) return;
+      const st = live.mapState?.();
+      map.draw(st);
+      if (now - labelAt > 500) {
+        labelAt = now;
+        const next = map.describe(st);
+        if (next !== label) mapCanvas.setAttribute('aria-label', (label = next));
+      }
+    };
+    requestAnimationFrame(tick);
   }
+
+  const cinemaOn = (on: boolean) => document.body.classList.toggle('cinema-on', on);
+  skipBtn.addEventListener('click', () => cinema.skip());
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && cinema.active) cinema.skip();
+  });
+
+  // State 01: the first tee as footage, until the visitor walks on.
+  // ?shot=... (shot sheets): straight into the hole, no hero, no UI transitions.
+  const shotMode = new URLSearchParams(location.search).has('shot');
+  if (shotMode) { cinemaEl.querySelector('[data-hero]')?.remove(); document.documentElement.classList.add('shot-mode'); }
+  // Bag-first (2027-01-01): the site opens on the bag. ?play or ?shot go straight to the hole.
+  const bagMode = !shotMode && !new URLSearchParams(location.search).has('play');
+  const homeEl = document.querySelector<HTMLElement>('#home')!;
+  if (bagMode) cinemaEl.querySelector('[data-hero]')?.remove();
+  const heroGo = shotMode || bagMode ? null : cinemaEl.querySelector<HTMLButtonElement>('[data-hero-go]');
+  let heroGone: () => void = () => undefined;
+  const heroDone = new Promise<void>((r) => (heroGone = r));
+  if (!heroGo) heroGone();
+  if (heroGo) {
+    cinemaOn(true);
+    cinema.loop('01-tee', false);
+    heroGo.addEventListener('click', async () => {
+      if (!playable) return location.assign('/guide');
+      heroGo.disabled = true;
+      await cinema.leave();
+      cinemaEl.querySelector('[data-hero]')?.remove();
+      cinemaOn(false);
+      heroGone();
+      hud.querySelector<HTMLButtonElement>('[data-act="driver"]')?.focus();
+    });
+  }
+
+  if (!playable) {
+    loading.hidden = true;
+    document.querySelector<HTMLElement>('[data-fallback]')!.hidden = false;
+    hud.hidden = true;
+  } else {
+    const startGame = async () => {
+      const { Game } = await import('../scene/Game');
+      const game: GameT = new Game(canvas, hud, data);
+      // The drive plays live (the shot-04 strike footage is retired for Play).
+      const { MiniMap } = await import('../ui/MiniMap');
+      wireHud(game, new MiniMap(hud.querySelector<HTMLCanvasElement>('[data-minimap-canvas]')!));
+      await game.warm();
+      loading.hidden = true;
+      (window as unknown as { game: GameT }).game = game;
+      if (import.meta.env.DEV && new URLSearchParams(location.search).has('calibrate')) {
+        await heroDone;
+        const { calibrate } = await import('../scene/footage/Calibrate');
+        calibrate(cinema, cinemaEl);
+      }
+    };
+    // Let the loader paint, then build the bag (home) or, with ?play / ?shot, the hole.
+    requestAnimationFrame(() =>
+      setTimeout(async () => {
+        await document.fonts.ready;
+        if (!bagMode) return startGame();
+        hud.hidden = true;
+        homeEl.hidden = false;
+        const { Home } = await import('../scene/home/Home');
+        const home = new Home(homeEl);
+        (window as unknown as { homeView: typeof home }).homeView = home;
+        // Pull the pig cover off the driver: take it to the tee.
+        home.onPlay = async () => {
+          loading.hidden = false;
+          home.dispose();
+          homeEl.hidden = true;
+          hud.hidden = false;
+          history.pushState({}, '', '/?play');
+          await startGame();
+          hud.querySelector<HTMLButtonElement>('[data-act="driver"]')?.focus();
+        };
+        await home.warm();
+        loading.hidden = true;
+      }, 30),
+    );
+  }
+  // Back from Play to the bag: reload the home view.
+  addEventListener('popstate', () => { if (!bagMode && !new URLSearchParams(location.search).has('play') && !shotMode) location.reload(); });
 </script>
